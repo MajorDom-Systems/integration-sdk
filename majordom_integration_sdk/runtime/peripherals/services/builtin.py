@@ -90,7 +90,7 @@ def silabs_multiprotocol() -> Service[ThreadRadio]:
         ports={"ezsp": 9999, "ezsp_control": 9998, "rest": 8081},
         compose={
             # MajorDom-Systems/firmware images/multiprotocol (sisdk-2025.6.3-avahi), in step with its RCP firmware
-            "image": "ghcr.io/majordom-systems/multiprotocol@sha256:1177eb33b594108901ca358bc3dcea655d08761d2b44818a8066f01a2b4b779f",  # noqa: E501
+            "image": "ghcr.io/majordom-systems/multiprotocol@sha256:fffea529bd55890843ec6baa304baa0a3d486bd2150d988ce326b7a2eae8b151",  # noqa: E501
             "privileged": True,
             "userns_mode": "host",
             "network_mode": "host",
