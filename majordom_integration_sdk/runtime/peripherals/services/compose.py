@@ -170,7 +170,8 @@ class Compose(Peripheral):
                 return
             write_json(path, compose)
             self._applied = None  # unknown until docker took it all
-            args = ["up", "-d", "--remove-orphans"] if self._rendered else ["down"]
+            # `down` takes only what the file names: with nothing left to run, none but the orphans
+            args = ["up", "-d", "--remove-orphans"] if self._rendered else ["down", "--remove-orphans"]
             await self._docker("compose", "-f", str(path), *args)
             self._applied = compose  # only what actually runs: a failure is tried again
 
