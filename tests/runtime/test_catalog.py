@@ -116,8 +116,8 @@ async def test_flashing_downloads_the_catalogs_build_and_checks_it(tmp_path, mon
     build = {"url": "https://example/sky.gbl", "sha256": hashlib.sha256(data).hexdigest(), "size": 3}
     boards = json.loads(json.dumps(Catalog.default().boards))
     boards["nabucasa/skyconnect"]["slots"]["radio"]["firmware"].append(MULTIPAN["package"])
-    doc = _channel("dev", [{**MULTIPAN, "files": {"gbl": build}}])
-    catalog = Catalog(boards, {"stable": _channel("stable", []), "dev": doc})
+    doc = _channel("dev", [{**MULTIPAN, "files": {"gbl": build}}], boards)
+    catalog = Catalog({"stable": _channel("stable", [], boards), "dev": doc})
 
     class Response:
         def read(self) -> bytes:
@@ -140,13 +140,30 @@ async def test_flashing_downloads_the_catalogs_build_and_checks_it(tmp_path, mon
 
 def test_the_env_points_at_a_local_catalog(tmp_path, monkeypatch):
     shutil.copytree(module.OFFLINE_FALLBACK, tmp_path, dirs_exist_ok=True)
-    boards = json.loads((tmp_path / "boards.json").read_text())
-    boards["boards"]["majordom/proto-hub1-cm4-devkits/r1"] = PROTO
-    (tmp_path / "boards.json").write_text(json.dumps(boards))
+    stable = json.loads((tmp_path / "stable.json").read_text())
+    stable["boards"]["majordom/proto-hub1-cm4-devkits/r1"] = PROTO
+    (tmp_path / "stable.json").write_text(json.dumps(stable))
     monkeypatch.setenv(module.CATALOG_ENV, str(tmp_path))
     assert "majordom/proto-hub1-cm4-devkits/r1" in Catalog.default().boards
     monkeypatch.delenv(module.CATALOG_ENV)
     assert "majordom/proto-hub1-cm4-devkits/r1" not in Catalog.default().boards
+
+
+def test_the_hubs_channel_picks_the_boards_and_images_and_a_radios_its_builds(monkeypatch):
+    stable_boards = {"nabucasa/skyconnect": Catalog.default().boards["nabucasa/skyconnect"]}
+    dev_boards = {**stable_boards, "majordom/proto-hub1-cm4-devkits/r1": PROTO}
+    stable = _channel("stable", [], stable_boards, images=[_image("sha256:" + "a" * 64)])
+    dev = _channel("dev", [MULTIPAN], dev_boards, images=[_image("sha256:" + "b" * 64)])
+    hub = Catalog({"stable": stable, "dev": dev})
+    assert "majordom/proto-hub1-cm4-devkits/r1" not in hub.boards and hub.image(MULTIPROTOCOL).endswith("a" * 64)
+    assert list(hub.builds("majordom/proto-hub1-cm4-devkits/r1", "dev")) == [MULTIPAN["package"]]
+    assert hub.builds("majordom/proto-hub1-cm4-devkits/r1", "stable") == {}  # not a board of stable
+    lab = Catalog({"stable": stable, "dev": dev}, "dev")
+    assert "majordom/proto-hub1-cm4-devkits/r1" in lab.boards and lab.image(MULTIPROTOCOL).endswith("b" * 64)
+    monkeypatch.setenv(module.CHANNEL_ENV, "dev")
+    assert Catalog.default().channel == "dev"
+    with pytest.raises(CatalogError, match="No such channel"):
+        Catalog({"stable": stable, "dev": dev}, "beta")
 
 
 # Refresh from the signed channel
@@ -157,13 +174,11 @@ def channel(monkeypatch) -> dict:
     """The channel served: its files and the public key signing them."""
     key, key_id = Ed25519PrivateKey.generate(), os.urandom(8)
     public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    boards = json.dumps({"schema": 1, "boards": {**Catalog.default().boards, "x/new": PROTO}}).encode()
-    files: dict = {"boards.json": boards}
+    boards, images = {**Catalog.default().boards, "x/new": PROTO}, [_image(f"sha256:{'b' * 64}")]
+    files: dict = {}
     for name in ("stable", "dev"):
-        doc = json.dumps(_channel(name, [], hashlib.sha256(boards).hexdigest())).encode()
+        doc = json.dumps(_channel(name, [], boards, images=images)).encode()
         files |= {f"{name}.json": doc, f"{name}.json.minisig": _sign(key, key_id, doc).encode()}
-    images = json.dumps(_images(f"sha256:{'b' * 64}")).encode()
-    files |= {"images.json": images, "images.json.minisig": _sign(key, key_id, images).encode()}
     served = {
         "files": files,
         "key": f"untrusted comment: test\n{_b64(b'Ed' + key_id + public)}\n",
@@ -180,7 +195,7 @@ async def test_a_signed_channel_replaces_the_catalog(channel):
     assert catalog.image(MULTIPROTOCOL) == f"{MULTIPROTOCOL}@sha256:{'b' * 64}"
 
 
-@pytest.mark.parametrize("tamper", ["signature", "key", "expired", "boards", "offline", "images", "images-expired"])
+@pytest.mark.parametrize("tamper", ["signature", "key", "expired", "schema", "offline"])
 async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel, monkeypatch, tamper):
     files = channel["files"]
     match tamper:
@@ -189,16 +204,11 @@ async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel
         case "key":
             channel["key"] = f"untrusted comment: other\n{_b64(b'Ed' + os.urandom(40))}\n"
         case "expired":
-            boards_sha256 = hashlib.sha256(files["boards.json"]).hexdigest()
-            doc = json.dumps(_channel("stable", [], boards_sha256, datetime.now(UTC) - timedelta(days=1))).encode()
+            doc = json.dumps(_channel("stable", [], {}, datetime.now(UTC) - timedelta(days=1))).encode()
             files |= {"stable.json": doc, "stable.json.minisig": channel["sign"](doc)}
-        case "boards":
-            files["boards.json"] += b" "
-        case "images":
-            files["images.json"] = files["images.json"].replace(b"bbbb", b"cccc")
-        case "images-expired":
-            doc = json.dumps(_images(f"sha256:{'b' * 64}", datetime.now(UTC) - timedelta(days=1))).encode()
-            files |= {"images.json": doc, "images.json.minisig": channel["sign"](doc)}
+        case "schema":  # the old layout: boards and images in files of their own
+            doc = json.dumps(_channel("stable", [], {}) | {"schema": 1}).encode()
+            files |= {"stable.json": doc, "stable.json.minisig": channel["sign"](doc)}
         case "offline":
             monkeypatch.setattr(module, "_fetch", lambda url: (_ for _ in ()).throw(OSError("down")))
     catalog = Catalog.default()
@@ -260,7 +270,7 @@ def test_the_hubs_older_bare_list_profile(tmp_path):
 
 def test_a_catalog_board_id_builds_its_profile():
     boards = {**Catalog.default().boards, "majordom/proto-hub1-cm4-devkits/r1": PROTO}
-    catalog = Catalog(boards, {"stable": _channel("stable", []), "dev": _channel("dev", [MULTIPAN])})
+    catalog = Catalog({"stable": _channel("stable", [], boards), "dev": _channel("dev", [MULTIPAN], boards)})
     assert board_profile("proto-hub1-cm4-devkits", catalog) == PROTO_RADIOS
     profile = catalog.profile("proto-hub1-cm4-devkits/r1", [Silabs(catalog)])
     assert (profile["revision"], [slot["name"] for slot in profile["slots"]]) == (1, ["mg26", "zwave"])
@@ -280,33 +290,28 @@ PROTO_RADIOS = [
 ]
 
 
-def _channel(name: str, items: list[dict], boards_sha256: str = "", expires: datetime | None = None) -> dict:
-    """A manifest as the firmware repo's manifest_gen writes it."""
+def _channel(
+    name: str, items: list[dict], boards: dict, expires: datetime | None = None, images: list[dict] | None = None
+) -> dict:
+    """A channel document as the firmware repo's manifest_gen writes it."""
     expires = expires or datetime.now(UTC) + timedelta(days=90)
     firmware: dict = {}
     for item in items:
         firmware.setdefault(item["package"], []).append(item)
     return {
-        "schema": 1,
+        "schema": 2,
         "channel": name,
         "issued_at": "2026-11-20T00:00:00Z",
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "boards_sha256": boards_sha256,
         "policy": {"downgrade": name == "dev"},
         "firmware": firmware,
+        "boards": boards,
+        "images": images or [],
     }
 
 
-def _images(digest: str, expires: datetime | None = None) -> dict:
-    """The host images manifest as the firmware repo's manifest_gen writes it."""
-    expires = expires or datetime.now(UTC) + timedelta(days=90)
-    image = {"name": MULTIPROTOCOL, "tag": "sisdk", "digest": digest, "platforms": ["linux/arm64", "linux/amd64"]}
-    return {
-        "schema": 1,
-        "issued_at": "2026-11-20T00:00:00Z",
-        "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "images": [image],
-    }
+def _image(digest: str) -> dict:
+    return {"name": MULTIPROTOCOL, "tag": "sisdk", "digest": digest, "platforms": ["linux/arm64", "linux/amd64"]}
 
 
 def _sign(key: Ed25519PrivateKey, key_id: bytes, data: bytes, comment: str = "t") -> str:

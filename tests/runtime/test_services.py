@@ -122,13 +122,12 @@ async def test_a_board_uart_with_a_reset_line_has_the_radio_pulsed_through_it(tm
 
 
 async def test_a_border_router_runs_the_image_the_firmware_channel_lists(tmp_path):
-    catalog = Catalog.default()
-    catalog.images = {
-        "images": [
-            {"name": f"ghcr.io/majordom-systems/{name}", "tag": "t", "digest": f"sha256:{name}", "platforms": []}
-            for name in ("multiprotocol", "otbr")
-        ]
-    }
+    channels = Catalog.default().channels
+    images = [
+        {"name": f"ghcr.io/majordom-systems/{name}", "tag": "t", "digest": f"sha256:{name}", "platforms": []}
+        for name in ("multiprotocol", "otbr")
+    ]
+    catalog = Catalog({**channels, "stable": {**channels["stable"], "images": images}})
     peripherals = host(), stick("sky", MULTIPAN), builtin.silabs_multiprotocol(), zigbee()
     await run(tmp_path, FakeCompose(catalog=catalog), *peripherals)
     image = compose(tmp_path)["silabs-multiprotocol"]["image"]

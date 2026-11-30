@@ -1,14 +1,12 @@
 """The firmware catalog: which radio boards exist, which firmware builds each can run and the host images run next to
-them, as the firmware repo publishes them on its signed channel (``boards.json``, ``stable.json``, ``dev.json``,
-``images.json``). A copy of the channel ships with the
-SDK as the offline fallback (``firmware_offline_fallback/``); `Catalog.refresh` replaces it with the channel's when
-that verifies against the bundled ``firmware_channel.pub``."""
+them, as the firmware repo publishes them on its signed channel: ``stable.json`` and ``dev.json``, each self-contained.
+A copy of the channel ships with the SDK as the offline fallback (``firmware_offline_fallback/``); `Catalog.refresh`
+replaces it with the channel's when that verifies against the bundled ``firmware_channel.pub``."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
-import hashlib
 import json
 import logging
 import os
@@ -30,8 +28,9 @@ OFFLINE_FALLBACK = Path(__file__).with_name("firmware_offline_fallback")
 CHANNEL_KEY = Path(__file__).with_name("firmware_channel.pub")
 CHANNEL_URL = "https://majordom-systems.github.io/firmware/v1/"
 CATALOG_ENV = "MAJORDOM_FIRMWARE_CATALOG"  # a folder with the channel's files, in place of the offline fallback
+CHANNEL_ENV = "MAJORDOM_FIRMWARE_CHANNEL"  # the hub's channel, `stable` by default
 CHANNELS = ("stable", "dev")
-SIGNED = (*CHANNELS, "images")
+SCHEMA = 2
 
 type Json = Mapping[str, Any]
 
@@ -51,21 +50,27 @@ class Build:
 
 
 class Catalog:
-    """One shared by the drivers and the scanner sees what a refresh brings."""
+    """One shared by the drivers and the scanner sees what a refresh brings. The hub's ``channel`` picks the boards
+    sticks are recognised by and the host images run; a radio's own channel picks its builds."""
 
-    def __init__(self, boards: Json, channels: Mapping[str, Json], images: Json | None = None):
-        self.boards, self.channels, self.images = boards, channels, images or {"images": []}
+    def __init__(self, channels: Mapping[str, Json], channel: str = "stable"):
+        if channel not in CHANNELS:
+            raise CatalogError(f"No such channel {channel!r}: {', '.join(CHANNELS)}")
+        self.channels, self.channel = channels, channel
+
+    @property
+    def boards(self) -> Json:
+        return self.channels[self.channel]["boards"]
 
     @classmethod
-    def read(cls, folder: Path) -> Catalog:
-        names = ("boards", *CHANNELS, "images")
-        boards, *channels, images = (json.loads((folder / f"{name}.json").read_bytes()) for name in names)
-        return cls(boards["boards"], dict(zip(CHANNELS, channels, strict=True)), images)
+    def read(cls, folder: Path, channel: str = "stable") -> Catalog:
+        return cls({name: json.loads((folder / f"{name}.json").read_bytes()) for name in CHANNELS}, channel)
 
     @classmethod
     def default(cls) -> Catalog:
-        """The one ``MAJORDOM_FIRMWARE_CATALOG`` points at, else the offline fallback."""
-        return cls.read(Path(os.environ.get(CATALOG_ENV) or OFFLINE_FALLBACK))
+        """The one ``MAJORDOM_FIRMWARE_CATALOG`` points at, else the offline fallback; the hub's channel is
+        ``MAJORDOM_FIRMWARE_CHANNEL``."""
+        return cls.read(Path(os.environ.get(CATALOG_ENV) or OFFLINE_FALLBACK), os.environ.get(CHANNEL_ENV) or "stable")
 
     async def refresh(self, url: str = CHANNEL_URL, public_key: str | None = None) -> bool:
         """Take the channel's catalog at ``url`` if its manifests are signed by ``public_key`` (minisign, the bundled
@@ -73,26 +78,23 @@ class Catalog:
         try:
             key = public_key or CHANNEL_KEY.read_text()
             files = await asyncio.to_thread(_download, url)
-            for name in SIGNED:
+            for name in CHANNELS:
                 _verify(key, files[f"{name}.json"], files[f"{name}.json.minisig"].decode())
             fresh = {channel: json.loads(files[f"{channel}.json"]) for channel in CHANNELS}
-            images = json.loads(files["images.json"])
             now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-            boards_sha256 = hashlib.sha256(files["boards.json"]).hexdigest()
             for channel, doc in fresh.items():
-                if doc["expires_at"] < now or doc["boards_sha256"] != boards_sha256:
-                    raise CatalogError(f"The {channel} manifest is expired or names other boards")
-            if images["expires_at"] < now:
-                raise CatalogError("The images manifest is expired")
+                if doc["schema"] != SCHEMA or doc["expires_at"] < now:
+                    raise CatalogError(f"The {channel} manifest is expired or of another schema")
         except Exception as error:
             log.info(f"Keeping the firmware catalog at hand, the channel's isn't usable: {error!r}")
             return False
-        self.boards, self.channels, self.images = json.loads(files["boards.json"])["boards"], fresh, images
+        self.channels = fresh
         return True
 
     def image(self, name: str) -> str:
         """The host image ``name`` (``ghcr.io/majordom-systems/otbr``) at the digest the channel lists."""
-        return next(f"{name}@{image['digest']}" for image in self.images["images"] if image["name"] == name)
+        images = self.channels[self.channel]["images"]
+        return next(f"{name}@{image['digest']}" for image in images if image["name"] == name)
 
     def usb_ids(self) -> set[tuple[str, str]]:
         return {(rule["vid"], rule["pid"]) for board in self.boards.values() for rule in board["match"].get("usb", [])}
@@ -112,9 +114,10 @@ class Catalog:
 
     def builds(self, board: str, channel: str, slot: str | None = None) -> dict[str, Build]:
         """The newest build on ``channel`` (dev lists the stable builds too) of each package the slots of ``board`` (or
-        its ``slot``) list, by package, in their order."""
+        its ``slot``) list on that channel, by package, in their order."""
         found = {}
-        for name, entry in self.boards[board]["slots"].items():
+        slots = self.channels[channel]["boards"].get(board, {}).get("slots", {})
+        for name, entry in slots.items():
             for package in entry.get("firmware", []) if slot in (None, name) else []:
                 if newest := next(iter(self.channels[channel]["firmware"].get(package, [])), None):
                     serial, gbl = newest["serial"], newest["files"]["gbl"]
@@ -128,11 +131,12 @@ class Catalog:
         """The ``board.json`` of the host-wired board ``board_id`` (``hub1-cm4``, or a revision: ``hub1-cm4/r1``), as
         the firmware repo generates it: each slot wired to the host with the firmware of its ``default`` package, named
         by the ``drivers`` handling that package's protocol."""
-        keys = sorted(k for k in self.boards if k.split("/", 1)[1] == board_id or k.split("/")[1] == board_id)
-        if not keys or not any("pins" in slot for slot in self.boards[keys[-1]]["slots"].values()):
+        boards = self.channels["dev"]["boards"]  # dev lists every board, prototypes included
+        keys = sorted(k for k in boards if k.split("/", 1)[1] == board_id or k.split("/")[1] == board_id)
+        if not keys or not any("pins" in slot for slot in boards[keys[-1]]["slots"].values()):
             raise CatalogError(f"No host-wired board {board_id} in the firmware catalog")
         key, slots = keys[-1], []
-        for name, slot in self.boards[key]["slots"].items():
+        for name, slot in boards[key]["slots"].items():
             if "pins" not in slot:
                 continue
             entry: dict[str, Any] = {"name": name, "path": slot["pins"]["uart"]}
@@ -163,7 +167,7 @@ def _driver(protocol: str, drivers: Sequence[UsbDriver]) -> tuple[str, str]:
 
 
 def _download(url: str) -> dict[str, bytes]:
-    names = ["boards.json", *(f"{c}.json{s}" for c in SIGNED for s in ("", ".minisig"))]
+    names = [f"{c}.json{s}" for c in CHANNELS for s in ("", ".minisig")]
     return {name: _fetch(f"{url.rstrip('/')}/{name}") for name in names}
 
 
@@ -203,10 +207,7 @@ if __name__ == "__main__":  # refresh the offline fallback from the live channel
     catalog = Catalog.read(OFFLINE_FALLBACK)
     if not asyncio.run(catalog.refresh()):
         raise SystemExit("The channel's catalog didn't verify: the offline fallback is unchanged")
-    (OFFLINE_FALLBACK / "boards.json").write_text(
-        json.dumps({"schema": 1, "boards": catalog.boards}, indent=2, sort_keys=True) + "\n"
-    )
-    for name, doc in {**catalog.channels, "images": catalog.images}.items():
+    for name, doc in catalog.channels.items():
         (OFFLINE_FALLBACK / f"{name}.json").write_text(json.dumps(doc, indent=2) + "\n")
 
 
