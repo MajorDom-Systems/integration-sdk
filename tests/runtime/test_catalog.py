@@ -20,6 +20,8 @@ SKYCONNECT = "/dev/serial/by-id/usb-Nabu_Casa_SkyConnect_v1.0_0-if00-port0"
 ZBT1 = "/dev/serial/by-id/usb-Nabu_Casa_Home_Assistant_Connect_ZBT-1_9e2adbd75b8beb119fe564a0f320645d-if00-port0"
 DONGLE_P = "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_0001-if00-port0"
 NABUCASA = "https://github.com/NabuCasa/silabs-firmware-builder/releases/download/v2026.02.23"
+MULTIPROTOCOL = "ghcr.io/majordom-systems/multiprotocol"
+PINNED = f"{MULTIPROTOCOL}@sha256:fffea529bd55890843ec6baa304baa0a3d486bd2150d988ce326b7a2eae8b151"
 
 #: What the SDK hardcoded before the catalog: the USB ids it opened unasked.
 OLD_RADIO_USB_IDS = {
@@ -61,6 +63,14 @@ MULTIPAN = {
 
 def test_the_offline_fallback_knows_every_radio_usb_id_the_sdk_did():
     assert Catalog.default().usb_ids() == OLD_RADIO_USB_IDS
+
+
+def test_the_offline_fallback_pins_the_host_images_the_sdk_did():
+    catalog = Catalog.default()
+    assert catalog.image(MULTIPROTOCOL) == PINNED
+    assert catalog.image("ghcr.io/majordom-systems/otbr") == (
+        "ghcr.io/majordom-systems/otbr@sha256:463c0c141db00113d81fe29008aac8f21a165068c71a4e92c1e39a729fc5d915"
+    )
 
 
 def test_a_skyconnect_is_offered_the_mirrored_nabucasa_builds_on_the_dev_channel_only():
@@ -152,6 +162,8 @@ def channel(monkeypatch) -> dict:
     for name in ("stable", "dev"):
         doc = json.dumps(_channel(name, [], hashlib.sha256(boards).hexdigest())).encode()
         files |= {f"{name}.json": doc, f"{name}.json.minisig": _sign(key, key_id, doc).encode()}
+    images = json.dumps(_images(f"sha256:{'b' * 64}")).encode()
+    files |= {"images.json": images, "images.json.minisig": _sign(key, key_id, images).encode()}
     served = {
         "files": files,
         "key": f"untrusted comment: test\n{_b64(b'Ed' + key_id + public)}\n",
@@ -165,9 +177,10 @@ async def test_a_signed_channel_replaces_the_catalog(channel):
     catalog = Catalog.default()
     assert await catalog.refresh("https://example/v1", channel["key"])
     assert "x/new" in catalog.boards
+    assert catalog.image(MULTIPROTOCOL) == f"{MULTIPROTOCOL}@sha256:{'b' * 64}"
 
 
-@pytest.mark.parametrize("tamper", ["signature", "key", "expired", "boards", "offline"])
+@pytest.mark.parametrize("tamper", ["signature", "key", "expired", "boards", "offline", "images", "images-expired"])
 async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel, monkeypatch, tamper):
     files = channel["files"]
     match tamper:
@@ -181,11 +194,17 @@ async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel
             files |= {"stable.json": doc, "stable.json.minisig": channel["sign"](doc)}
         case "boards":
             files["boards.json"] += b" "
+        case "images":
+            files["images.json"] = files["images.json"].replace(b"bbbb", b"cccc")
+        case "images-expired":
+            doc = json.dumps(_images(f"sha256:{'b' * 64}", datetime.now(UTC) - timedelta(days=1))).encode()
+            files |= {"images.json": doc, "images.json.minisig": channel["sign"](doc)}
         case "offline":
             monkeypatch.setattr(module, "_fetch", lambda url: (_ for _ in ()).throw(OSError("down")))
     catalog = Catalog.default()
     assert not await catalog.refresh("https://example/v1", channel["key"])
     assert catalog.boards == Catalog.default().boards
+    assert catalog.image(MULTIPROTOCOL) == PINNED  # a hub offline still starts its radio stack
 
 
 async def test_a_channel_not_signed_by_the_bundled_key_keeps_the_offline_fallback(channel):
@@ -275,6 +294,18 @@ def _channel(name: str, items: list[dict], boards_sha256: str = "", expires: dat
         "boards_sha256": boards_sha256,
         "policy": {"downgrade": name == "dev"},
         "firmware": firmware,
+    }
+
+
+def _images(digest: str, expires: datetime | None = None) -> dict:
+    """The host images manifest as the firmware repo's manifest_gen writes it."""
+    expires = expires or datetime.now(UTC) + timedelta(days=90)
+    image = {"name": MULTIPROTOCOL, "tag": "sisdk", "digest": digest, "platforms": ["linux/arm64", "linux/amd64"]}
+    return {
+        "schema": 1,
+        "issued_at": "2026-11-20T00:00:00Z",
+        "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "images": [image],
     }
 
 

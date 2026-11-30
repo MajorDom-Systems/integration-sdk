@@ -1,5 +1,6 @@
-"""The firmware catalog: which radio boards exist and which firmware builds each can run, as the firmware repo publishes
-them on its signed channel (``boards.json``, ``stable.json``, ``dev.json``). A copy of the channel ships with the
+"""The firmware catalog: which radio boards exist, which firmware builds each can run and the host images run next to
+them, as the firmware repo publishes them on its signed channel (``boards.json``, ``stable.json``, ``dev.json``,
+``images.json``). A copy of the channel ships with the
 SDK as the offline fallback (``firmware_offline_fallback/``); `Catalog.refresh` replaces it with the channel's when
 that verifies against the bundled ``firmware_channel.pub``."""
 
@@ -30,6 +31,7 @@ CHANNEL_KEY = Path(__file__).with_name("firmware_channel.pub")
 CHANNEL_URL = "https://majordom-systems.github.io/firmware/v1/"
 CATALOG_ENV = "MAJORDOM_FIRMWARE_CATALOG"  # a folder with the channel's files, in place of the offline fallback
 CHANNELS = ("stable", "dev")
+SIGNED = (*CHANNELS, "images")
 
 type Json = Mapping[str, Any]
 
@@ -51,13 +53,14 @@ class Build:
 class Catalog:
     """One shared by the drivers and the scanner sees what a refresh brings."""
 
-    def __init__(self, boards: Json, channels: Mapping[str, Json]):
-        self.boards, self.channels = boards, channels
+    def __init__(self, boards: Json, channels: Mapping[str, Json], images: Json | None = None):
+        self.boards, self.channels, self.images = boards, channels, images or {"images": []}
 
     @classmethod
     def read(cls, folder: Path) -> Catalog:
-        boards, *channels = (json.loads((folder / f"{name}.json").read_bytes()) for name in ("boards", *CHANNELS))
-        return cls(boards["boards"], dict(zip(CHANNELS, channels, strict=True)))
+        names = ("boards", *CHANNELS, "images")
+        boards, *channels, images = (json.loads((folder / f"{name}.json").read_bytes()) for name in names)
+        return cls(boards["boards"], dict(zip(CHANNELS, channels, strict=True)), images)
 
     @classmethod
     def default(cls) -> Catalog:
@@ -70,19 +73,26 @@ class Catalog:
         try:
             key = public_key or CHANNEL_KEY.read_text()
             files = await asyncio.to_thread(_download, url)
-            for channel in CHANNELS:
-                _verify(key, files[f"{channel}.json"], files[f"{channel}.json.minisig"].decode())
+            for name in SIGNED:
+                _verify(key, files[f"{name}.json"], files[f"{name}.json.minisig"].decode())
             fresh = {channel: json.loads(files[f"{channel}.json"]) for channel in CHANNELS}
+            images = json.loads(files["images.json"])
             now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             boards_sha256 = hashlib.sha256(files["boards.json"]).hexdigest()
             for channel, doc in fresh.items():
                 if doc["expires_at"] < now or doc["boards_sha256"] != boards_sha256:
                     raise CatalogError(f"The {channel} manifest is expired or names other boards")
+            if images["expires_at"] < now:
+                raise CatalogError("The images manifest is expired")
         except Exception as error:
             log.info(f"Keeping the firmware catalog at hand, the channel's isn't usable: {error!r}")
             return False
-        self.boards, self.channels = json.loads(files["boards.json"])["boards"], fresh
+        self.boards, self.channels, self.images = json.loads(files["boards.json"])["boards"], fresh, images
         return True
+
+    def image(self, name: str) -> str:
+        """The host image ``name`` (``ghcr.io/majordom-systems/otbr``) at the digest the channel lists."""
+        return next(f"{name}@{image['digest']}" for image in self.images["images"] if image["name"] == name)
 
     def usb_ids(self) -> set[tuple[str, str]]:
         return {(rule["vid"], rule["pid"]) for board in self.boards.values() for rule in board["match"].get("usb", [])}
@@ -153,7 +163,7 @@ def _driver(protocol: str, drivers: Sequence[UsbDriver]) -> tuple[str, str]:
 
 
 def _download(url: str) -> dict[str, bytes]:
-    names = ["boards.json", *(f"{c}.json{s}" for c in CHANNELS for s in ("", ".minisig"))]
+    names = ["boards.json", *(f"{c}.json{s}" for c in SIGNED for s in ("", ".minisig"))]
     return {name: _fetch(f"{url.rstrip('/')}/{name}") for name in names}
 
 
@@ -196,7 +206,7 @@ if __name__ == "__main__":  # refresh the offline fallback from the live channel
     (OFFLINE_FALLBACK / "boards.json").write_text(
         json.dumps({"schema": 1, "boards": catalog.boards}, indent=2, sort_keys=True) + "\n"
     )
-    for name, doc in catalog.channels.items():
+    for name, doc in {**catalog.channels, "images": catalog.images}.items():
         (OFFLINE_FALLBACK / f"{name}.json").write_text(json.dumps(doc, indent=2) + "\n")
 
 

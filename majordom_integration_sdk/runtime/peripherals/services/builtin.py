@@ -89,8 +89,8 @@ def silabs_multiprotocol() -> Service[ThreadRadio]:
         settings=ThreadRadio,
         ports={"ezsp": 9999, "ezsp_control": 9998, "rest": 8081},
         compose={
-            # MajorDom-Systems/firmware images/multiprotocol (sisdk-2025.6.3-avahi), in step with its RCP firmware
-            "image": "ghcr.io/majordom-systems/multiprotocol@sha256:fffea529bd55890843ec6baa304baa0a3d486bd2150d988ce326b7a2eae8b151",  # noqa: E501
+            # MajorDom-Systems/firmware images/multiprotocol, in step with its RCP firmware
+            "image": "{images[ghcr.io/majordom-systems/multiprotocol]}",
             "privileged": True,
             "userns_mode": "host",
             "network_mode": "host",
@@ -136,8 +136,8 @@ def otbr() -> Service:
         provides=[_OTBR_REST],
         ports={"rest": 8081},
         compose={
-            # MajorDom-Systems/firmware images/otbr (openthread-acc61230): upstream, plus the Thread source script
-            "image": "ghcr.io/majordom-systems/otbr@sha256:463c0c141db00113d81fe29008aac8f21a165068c71a4e92c1e39a729fc5d915",  # noqa: E501
+            # MajorDom-Systems/firmware images/otbr: upstream, plus the Thread source script
+            "image": "{images[ghcr.io/majordom-systems/otbr]}",
             "privileged": True,
             "userns_mode": "host",
             "network_mode": "host",
