@@ -521,6 +521,14 @@ async def test_a_port_stays_while_docker_cant_tell_what_runs(tmp_path, docker, l
     assert app.peripherals.endpoint("matter").url == "ws://127.0.0.1:5580/ws"
 
 
+async def test_the_last_container_goes_with_the_runtime(tmp_path, docker):
+    # `compose down` takes only what the file names, and with nothing left to run the file names none
+    app, server = matter()
+    runtime = await run(tmp_path, Compose(), host(), server, app)
+    await runtime.stop()
+    assert [call[-2:] for call in docker.calls if "-f" in call][-1] == ("down", "--remove-orphans")
+
+
 async def test_a_failed_compose_up_is_tried_again(tmp_path, docker):
     docker.failure = b"Conflict. The container name is already in use"
     app, server = matter()
