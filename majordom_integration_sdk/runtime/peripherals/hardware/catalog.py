@@ -134,8 +134,8 @@ class Catalog:
                     )
         return found
 
-    def platform(self, entry: str, drivers: Sequence[UsbDriver]) -> list[Json]:
-        """The slots wired to the host on the platform ``entry``, each run by the driver of its ``default`` package's
+    def wired_slots(self, entry: str, drivers: Sequence[UsbDriver]) -> list[Json]:
+        """The slots wired to the host on the board ``entry``, each run by the driver of its ``default`` package's
         protocol with that build's serial settings: ``entry`` is a board of the catalog (``hub1-cm4``, ``hub1-cm4/r1``,
         ``majordom/hub1-cm4/r1``), taken from the hub's channel or else dev (which lists every board, prototypes too),
         or the path of a local ``board.toml`` (a hand-wired kit) that runs dev builds."""

@@ -13,13 +13,13 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from majordom_integration_sdk.peripherals import Endpoint
 from majordom_integration_sdk.runtime import (
-    OS_PLATFORMS,
+    OS_FIXED_BOARDS,
     Catalog,
     FixedRadio,
     Silabs,
     ZWave,
-    platform_radios,
-    read_platforms,
+    fixed_radios,
+    read_fixed_boards,
 )
 from majordom_integration_sdk.runtime.peripherals.hardware import catalog as module
 from majordom_integration_sdk.runtime.peripherals.hardware.catalog import CatalogError
@@ -236,19 +236,19 @@ def test_the_minisign_verifier_rejects_a_bad_global_signature():
         module._verify(public, b"data", signature.replace("trusted comment: t", "trusted comment: u"))
 
 
-# Platforms: the boards wired to the host, named by the OS image
+# Fixed boards: the boards wired to the host, named by the OS image
 
 
-def test_no_platforms_without_the_os_images_list(tmp_path):
-    assert read_platforms(tmp_path / "platforms") == []
-    assert Path("/etc/majordom/platforms") == OS_PLATFORMS
-    assert platform_radios([]) == []
+def test_no_fixed_boards_without_the_os_images_list(tmp_path):
+    assert read_fixed_boards(tmp_path / "fixed-boards") == []
+    assert Path("/etc/majordom/fixed-boards") == OS_FIXED_BOARDS
+    assert fixed_radios([]) == []
 
 
 def test_the_os_images_list_names_catalog_boards_and_local_board_tomls(tmp_path):
-    listed = tmp_path / "platforms"
+    listed = tmp_path / "fixed-boards"
     listed.write_text("# the hub\nmajordom/proto-hub1-cm4-devkits/r1\n\n  kit.toml  \n/opt/audio.toml\n")
-    assert read_platforms(listed) == [
+    assert read_fixed_boards(listed) == [
         "majordom/proto-hub1-cm4-devkits/r1",
         str(tmp_path / "kit.toml"),
         "/opt/audio.toml",
@@ -257,32 +257,32 @@ def test_the_os_images_list_names_catalog_boards_and_local_board_tomls(tmp_path)
 
 def test_a_catalog_board_runs_its_slots_from_the_channel():
     catalog = _proto_catalog()
-    assert platform_radios(["proto-hub1-cm4-devkits"], catalog) == PROTO_RADIOS
-    assert platform_radios(["majordom/proto-hub1-cm4-devkits/r1"], catalog) == PROTO_RADIOS
+    assert fixed_radios(["proto-hub1-cm4-devkits"], catalog) == PROTO_RADIOS
+    assert fixed_radios(["majordom/proto-hub1-cm4-devkits/r1"], catalog) == PROTO_RADIOS
     assert ("10c4", "ea60") in catalog.usb_ids() and catalog.usb_board(SKYCONNECT) == "nabucasa/skyconnect"
     with pytest.raises(CatalogError, match="No host-wired board"):
-        platform_radios(["skyconnect"], catalog)
+        fixed_radios(["skyconnect"], catalog)
 
 
 def test_a_local_board_toml_runs_like_a_catalog_board(tmp_path):
     kit = tmp_path / "kit.toml"
     reset = 'reset = { gpio = "gpiochip0:23" }\ndefault = "mg26-multipan-pa04-pa05"\n'
     kit.write_text(f'name = "kit"\n[slots.mg26]\n{MG26_TOML}{reset}')
-    assert platform_radios([str(kit)], _proto_catalog()) == PROTO_RADIOS[:1]
+    assert fixed_radios([str(kit)], _proto_catalog()) == PROTO_RADIOS[:1]
 
 
-def test_platforms_combine_unless_they_share_a_pin_or_a_slot_name(tmp_path):
+def test_boards_combine_unless_they_share_a_pin_or_a_slot_name(tmp_path):
     audio, clash, twin = tmp_path / "audio.toml", tmp_path / "clash.toml", tmp_path / "twin.toml"
     audio.write_text(f'name = "audio"\n[slots.audio]\n{MG26_TOML.replace("ttyAMA3", "ttyAMA5")}')
     clash.write_text(f'name = "clash"\n[slots.extra]\n{MG26_TOML.replace("ttyAMA3", "ttyAMA4")}')
     twin.write_text(f'name = "twin"\n[slots.zwave]\n{MG26_TOML.replace("ttyAMA3", "ttyAMA6")}')
     catalog = _proto_catalog()
-    radios = platform_radios(["proto-hub1-cm4-devkits", str(audio)], catalog)
+    radios = fixed_radios(["proto-hub1-cm4-devkits", str(audio)], catalog)
     assert radios == [*PROTO_RADIOS, FixedRadio("audio", "/dev/ttyAMA5", "silabs", None, {})]
     with pytest.raises(CatalogError, match="/dev/ttyAMA4"):
-        platform_radios(["proto-hub1-cm4-devkits", str(clash)], catalog)
+        fixed_radios(["proto-hub1-cm4-devkits", str(clash)], catalog)
     with pytest.raises(CatalogError, match="zwave"):
-        platform_radios(["proto-hub1-cm4-devkits", str(twin)], catalog)
+        fixed_radios(["proto-hub1-cm4-devkits", str(twin)], catalog)
 
 
 MG26_TOML = 'pins = { uart = "/dev/ttyAMA3" }\nfirmware = ["mg26-multipan-pa04-pa05"]\n'

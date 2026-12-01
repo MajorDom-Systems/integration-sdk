@@ -26,11 +26,11 @@ class FixedRadio:
     params: Mapping[str, Any] = field(default_factory=dict)
 
 
-OS_PLATFORMS = Path("/etc/majordom/platforms")  # where the MajorDom OS image names the boards it is built on
+OS_FIXED_BOARDS = Path("/etc/majordom/fixed-boards")  # where the MajorDom OS image names the boards it is built on
 
 
-def read_platforms(path: Path = OS_PLATFORMS) -> list[str]:
-    """The platforms listed at ``path``, one per line: a board of the firmware catalog (``majordom/hub1-cm4/r1``) or
+def read_fixed_boards(path: Path = OS_FIXED_BOARDS) -> list[str]:
+    """The boards listed at ``path``, one per line: a board of the firmware catalog (``majordom/hub1-cm4/r1``) or
     the path of a local ``board.toml``, relative to the list's folder; ``#`` starts a comment. None without the file."""
     if not path.exists():
         return []
@@ -38,33 +38,33 @@ def read_platforms(path: Path = OS_PLATFORMS) -> list[str]:
     return [str(path.parent / line) if line.endswith(".toml") else line for line in lines if line]
 
 
-def platform_radios(platforms: Sequence[str], catalog: Catalog | None = None) -> list[FixedRadio]:
-    """The radios wired to the host on ``platforms`` (see `read_platforms`), as the firmware ``catalog`` describes
-    them. Platforms combine, but never share a pin or a slot name."""
-    if not platforms:
+def fixed_radios(boards: Sequence[str], catalog: Catalog | None = None) -> list[FixedRadio]:
+    """The radios wired to the host on ``boards`` (see `read_fixed_boards`), as the firmware ``catalog`` describes
+    them. Boards combine, but never share a pin or a slot name."""
+    if not boards:
         return []
     catalog = catalog or Catalog.default()
     drivers, radios, taken = default_usb_drivers(catalog), [], set()
-    for platform in platforms:
-        for slot in catalog.platform(platform, drivers):
+    for board in boards:
+        for slot in catalog.wired_slots(board, drivers):
             params = slot["params"]
             for claim in filter(None, (slot["name"], slot["path"], params.get("reset_gpio"))):
                 if claim in taken:
-                    raise CatalogError(f"{platform}: {claim} is taken by another platform")
+                    raise CatalogError(f"{board}: {claim} is taken by another board")
                 taken.add(claim)
             radios.append(FixedRadio(slot["name"], slot["path"], slot["driver"], slot.get("firmware"), params))
     return radios
 
 
 class FixedPeripherals(Peripheral):
-    """What is wired to the host, as its owner describes it (the Hub reads the OS image's platforms): each one whose
+    """What is wired to the host, as its owner describes it (the Hub reads the OS image's fixed boards): each one whose
     path exists is brought along, a radio as a `Radio`.
 
         FixedPeripherals(
             FixedRadio("mg26", "/dev/ttyAMA3", "silabs", "multipan-rcp", {"baud": 115200, "flow_control": False})
         )
-        FixedPeripherals(*platform_radios(read_platforms()))  # the MajorDom OS image
-        FixedPeripherals(*platform_radios(["hub1-cm4"], catalog), catalog=catalog)  # a DIY build of a catalog board
+        FixedPeripherals(*fixed_radios(read_fixed_boards()))  # the MajorDom OS image
+        FixedPeripherals(*fixed_radios(["hub1-cm4"], catalog), catalog=catalog)  # a DIY build of a catalog board
     """
 
     name = "board"
