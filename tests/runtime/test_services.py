@@ -17,7 +17,7 @@ from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalo
 from majordom_integration_sdk.runtime.peripherals.hardware.drivers import Silabs
 from majordom_integration_sdk.runtime.peripherals.services import builtin
 from majordom_integration_sdk.runtime.peripherals.services.compose import Compose, _Host
-from majordom_integration_sdk.testing import FakeCompose, FakePeripheral, RecordingRuntimeOutput
+from majordom_integration_sdk.testing import FakeCompose, FakePeripheral, RecordingRuntimeOutput, build_test_platform
 
 IP = Endpoint("ip", is_shared=True)
 MULTIPAN = Endpoint("multipan", "silabs-cpc", "/dev/ttyUSB0", params={"baud": 460800, "flow_control": True})
@@ -221,6 +221,23 @@ async def test_a_wipe_empties_a_service_s_data_through_docker_in_its_own_image(t
     (data / "0_a5c.data").unlink()
     await containers.wipe(otbr)
     assert len(containers.calls) == applied + 1  # nothing to remove: no container run
+
+
+async def test_a_wipe_reaches_a_service_that_never_ran(tmp_path):
+    # a factory reset wipes every container's data: one the hub never started has no settings to render with
+    containers, otbr = FakeCompose(), builtin.otbr()
+    otbr.platform = build_test_platform(tmp_path)
+    data = otbr.platform.documents_folder(otbr)
+    (data / "0_a5c.data").write_text("dataset")
+
+    await containers.wipe(otbr)
+    assert containers.calls[-1][-5:] == (
+        containers.catalog.image("ghcr.io/majordom-systems/otbr"),
+        "/d",
+        "-mindepth",
+        "1",
+        "-delete",
+    )
 
 
 async def test_without_radios_zigbee_waits_and_matter_runs_over_ip(tmp_path):

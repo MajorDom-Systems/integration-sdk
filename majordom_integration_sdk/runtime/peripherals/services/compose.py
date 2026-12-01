@@ -110,7 +110,9 @@ class Compose(Peripheral):
         if service.name in self._running:
             raise RuntimeError(f"{service.name} runs: its container would write on")
         folder = service.platform.documents_folder(service)
-        if not (image := _render(service.compose.get("image"), self._values(service))) or not any(folder.iterdir()):
+        # only the catalog renders an image: a service that never ran has no settings or providers
+        image = _render(service.compose.get("image"), {"images": _Images(self.catalog)})
+        if not image or not any(folder.iterdir()):
             return  # no container of its own, or nothing to remove
         await self._docker(
             *("run", "--rm", "--pull", "never", "--network", "none", "--userns", "host", "--user", "0"),
