@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import tomllib
 import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -97,7 +98,11 @@ class Catalog:
         return next(f"{name}@{image['digest']}" for image in images if image["name"] == name)
 
     def usb_ids(self) -> set[tuple[str, str]]:
-        return {(rule["vid"], rule["pid"]) for board in self.boards.values() for rule in board["match"].get("usb", [])}
+        return {
+            (rule["vid"], rule["pid"])
+            for board in self.boards.values()
+            for rule in board.get("match", {}).get("usb", [])
+        }
 
     def usb_board(self, path: str) -> str | None:
         """The board of the stick at ``path`` (``/dev/serial/by-id/usb-<vendor>_<product>_<serial>-if00``), by its
@@ -106,7 +111,7 @@ class Catalog:
         matches = [
             (len(product), key)
             for key, board in self.boards.items()
-            for rule in board["match"].get("usb", [])
+            for rule in board.get("match", {}).get("usb", [])
             for product in rule.get("product", [])
             if _names_product(name, product)
         ]
@@ -115,8 +120,10 @@ class Catalog:
     def builds(self, board: str, channel: str, slot: str | None = None) -> dict[str, Build]:
         """The newest build on ``channel`` (dev lists the stable builds too) of each package the slots of ``board`` (or
         its ``slot``) list on that channel, by package, in their order."""
+        return self._builds(self.channels[channel]["boards"].get(board, {}).get("slots", {}), channel, slot)
+
+    def _builds(self, slots: Json, channel: str, slot: str | None = None) -> dict[str, Build]:
         found = {}
-        slots = self.channels[channel]["boards"].get(board, {}).get("slots", {})
         for name, entry in slots.items():
             for package in entry.get("firmware", []) if slot in (None, name) else []:
                 if newest := next(iter(self.channels[channel]["firmware"].get(package, [])), None):
@@ -127,35 +134,44 @@ class Catalog:
                     )
         return found
 
-    def profile(self, board_id: str, drivers: Sequence[UsbDriver]) -> Json:
-        """The ``board.json`` of the host-wired board ``board_id`` (``hub1-cm4``, or a revision: ``hub1-cm4/r1``), as
-        the firmware repo generates it: each slot wired to the host with the firmware of its ``default`` package, named
-        by the ``drivers`` handling that package's protocol."""
-        boards = self.channels["dev"]["boards"]  # dev lists every board, prototypes included
-        keys = sorted(k for k in boards if k.split("/", 1)[1] == board_id or k.split("/")[1] == board_id)
-        if not keys or not any("pins" in slot for slot in boards[keys[-1]]["slots"].values()):
-            raise CatalogError(f"No host-wired board {board_id} in the firmware catalog")
-        key, slots = keys[-1], []
-        for name, slot in boards[key]["slots"].items():
+    def platform(self, entry: str, drivers: Sequence[UsbDriver]) -> list[Json]:
+        """The slots wired to the host on the platform ``entry``, each run by the driver of its ``default`` package's
+        protocol with that build's serial settings: ``entry`` is a board of the catalog (``hub1-cm4``, ``hub1-cm4/r1``,
+        ``majordom/hub1-cm4/r1``), taken from the hub's channel or else dev (which lists every board, prototypes too),
+        or the path of a local ``board.toml`` (a hand-wired kit) that runs dev builds."""
+        if entry.endswith(".toml"):
+            board, channel = tomllib.loads(Path(entry).read_text()), "dev"
+        else:
+            channel = next((c for c in (self.channel, "dev") if self._board_key(entry, c)), "dev")
+            key = self._board_key(entry, channel)
+            board = self.channels[channel]["boards"].get(key or "", {})
+        if not any("pins" in slot for slot in board.get("slots", {}).values()):
+            raise CatalogError(f"No host-wired board {entry} in the firmware catalog")
+        slots = []
+        for name, slot in board["slots"].items():
             if "pins" not in slot:
                 continue
-            entry: dict[str, Any] = {"name": name, "path": slot["pins"]["uart"]}
-            builds = self.builds(key, "dev", name)
+            radio: dict[str, Any] = {"name": name, "path": slot["pins"]["uart"]}
+            builds = self._builds({name: slot}, channel)
             if build := builds.get(slot.get("default", "")):
                 driver, firmware = _driver(build.protocol, drivers)
-                entry |= {"driver": driver, "firmware": firmware}
+                radio |= {"driver": driver, "firmware": firmware}
                 params: dict[str, Any] = dict(build.params)
             elif builds:  # nothing pre-flashed: the driver identifies what runs
-                entry["driver"], params = _driver(next(iter(builds.values())).protocol, drivers)[0], {}
+                radio["driver"], params = _driver(next(iter(builds.values())).protocol, drivers)[0], {}
             elif stock := slot.get("stock"):
-                entry["driver"], params = stock["driver"], {"baud": stock["baud"]}
+                radio["driver"], params = stock["driver"], {"baud": stock["baud"]}
             else:
-                raise CatalogError(f"{key}/{name}: no build and no stock firmware")
+                raise CatalogError(f"{entry}/{name}: no build and no stock firmware")
             if reset := slot.get("reset"):
                 params["reset_gpio"] = reset["gpio"]
-            slots.append(entry | {"params": params})
-        revision = key.split("/")[2].removeprefix("r") if key.count("/") == 2 else None
-        return {"schema": 1, "board": key.split("/")[1], "revision": revision and int(revision), "slots": slots}
+            slots.append(radio | {"params": params})
+        return slots
+
+    def _board_key(self, board_id: str, channel: str) -> str | None:
+        """The newest revision of ``board_id`` on ``channel``, by its full key or without its vendor or revision."""
+        keys = [k for k in self.channels[channel]["boards"] if board_id in (k, k.split("/", 1)[1], k.split("/")[1])]
+        return max(keys, default=None)
 
 
 def _driver(protocol: str, drivers: Sequence[UsbDriver]) -> tuple[str, str]:

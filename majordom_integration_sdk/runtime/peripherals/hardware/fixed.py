@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from majordom_integration_sdk.peripherals import Peripheral, UsbDriver
-from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalog
+from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalog, CatalogError
 from majordom_integration_sdk.runtime.peripherals.hardware.drivers import default_usb_drivers
 from majordom_integration_sdk.runtime.peripherals.hardware.usb import Radio
 
@@ -27,39 +26,45 @@ class FixedRadio:
     params: Mapping[str, Any] = field(default_factory=dict)
 
 
-OS_BOARD_PROFILE = Path("/etc/majordom/board.json")  # where the MajorDom OS image installs its board's profile
+OS_PLATFORMS = Path("/etc/majordom/platforms")  # where the MajorDom OS image names the boards it is built on
 
 
-def parse_board_profile(profile: Any) -> list[FixedRadio]:
-    """The radios of a ``board.json``: the firmware repo's ``{"schema": 1, "board", "revision", "slots": [{"name",
-    "path", "driver", "firmware"?, "params"}]}``, or the Hub's older bare list of ``{"id", ...}``."""
-    radios = profile if isinstance(profile, list) else profile["slots"]
-    return [
-        FixedRadio(r.get("name") or r["id"], r["path"], r["driver"], r.get("firmware"), r.get("params", {}))
-        for r in radios
-    ]
-
-
-def board_profile(board: str | Path | None, catalog: Catalog | None = None) -> list[FixedRadio]:
-    """The radios soldered on ``board``: a ``board.json`` file (`OS_BOARD_PROFILE` on the MajorDom OS image), a board id
-    of the firmware ``catalog`` (``hub1-cm4``) for a DIY build of one, or none (USB sticks only)."""
-    if board is None:
+def read_platforms(path: Path = OS_PLATFORMS) -> list[str]:
+    """The platforms listed at ``path``, one per line: a board of the firmware catalog (``majordom/hub1-cm4/r1``) or
+    the path of a local ``board.toml``, relative to the list's folder; ``#`` starts a comment. None without the file."""
+    if not path.exists():
         return []
-    if isinstance(board, Path):
-        return parse_board_profile(json.loads(board.read_bytes()))
+    lines = (line.split("#", 1)[0].strip() for line in path.read_text().splitlines())
+    return [str(path.parent / line) if line.endswith(".toml") else line for line in lines if line]
+
+
+def platform_radios(platforms: Sequence[str], catalog: Catalog | None = None) -> list[FixedRadio]:
+    """The radios wired to the host on ``platforms`` (see `read_platforms`), as the firmware ``catalog`` describes
+    them. Platforms combine, but never share a pin or a slot name."""
+    if not platforms:
+        return []
     catalog = catalog or Catalog.default()
-    return parse_board_profile(catalog.profile(board, default_usb_drivers(catalog)))
+    drivers, radios, taken = default_usb_drivers(catalog), [], set()
+    for platform in platforms:
+        for slot in catalog.platform(platform, drivers):
+            params = slot["params"]
+            for claim in filter(None, (slot["name"], slot["path"], params.get("reset_gpio"))):
+                if claim in taken:
+                    raise CatalogError(f"{platform}: {claim} is taken by another platform")
+                taken.add(claim)
+            radios.append(FixedRadio(slot["name"], slot["path"], slot["driver"], slot.get("firmware"), params))
+    return radios
 
 
 class FixedPeripherals(Peripheral):
-    """What is soldered on the board, as its owner describes it (the Hub reads its board profile): each one whose path
-    exists is brought along, a radio as a `Radio`.
+    """What is wired to the host, as its owner describes it (the Hub reads the OS image's platforms): each one whose
+    path exists is brought along, a radio as a `Radio`.
 
         FixedPeripherals(
             FixedRadio("mg26", "/dev/ttyAMA3", "silabs", "multipan-rcp", {"baud": 115200, "flow_control": False})
         )
-        FixedPeripherals(*board_profile(OS_BOARD_PROFILE))  # the MajorDom OS image
-        FixedPeripherals(*board_profile("hub1-cm4", catalog), catalog=catalog)  # a DIY build of a catalog board
+        FixedPeripherals(*platform_radios(read_platforms()))  # the MajorDom OS image
+        FixedPeripherals(*platform_radios(["hub1-cm4"], catalog), catalog=catalog)  # a DIY build of a catalog board
     """
 
     name = "board"
