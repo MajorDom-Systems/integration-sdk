@@ -43,7 +43,6 @@ OLD_RADIO_USB_IDS = {
 }
 
 PROTO = {
-    "host": "cm4",
     "name": "proto",
     "slots": {
         "mg26": {

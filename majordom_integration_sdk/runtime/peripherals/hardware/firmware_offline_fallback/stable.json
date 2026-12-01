@@ -9,7 +9,6 @@
   "firmware": {},
   "boards": {
     "aeotec/z-stick": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -25,7 +24,6 @@
       }
     },
     "dresden/conbee-ii": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -44,7 +42,6 @@
       }
     },
     "dresden/conbee-iii": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -63,7 +60,6 @@
       }
     },
     "homeseer/smartstick": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -79,7 +75,6 @@
       }
     },
     "nabucasa/skyconnect": {
-      "host": "usb",
       "match": {
         "usb": [
           {
@@ -112,7 +107,6 @@
       }
     },
     "nortek/husbzb-1": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -136,7 +130,6 @@
       }
     },
     "smlight/slzb-07": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -162,7 +155,6 @@
       }
     },
     "sonoff/pzg23": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -181,7 +173,6 @@
       }
     },
     "sonoff/zbdongle-e": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -201,7 +192,6 @@
       }
     },
     "sonoff/zbdongle-p": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -220,7 +210,6 @@
       }
     },
     "ti/cc2531": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -239,7 +228,6 @@
       }
     },
     "zigate/zigate-plus": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
@@ -258,7 +246,6 @@
       }
     },
     "zooz/zst10": {
-      "host": "usb",
       "identify_only": true,
       "match": {
         "usb": [
