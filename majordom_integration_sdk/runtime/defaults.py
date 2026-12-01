@@ -17,6 +17,7 @@ import functools
 import logging
 
 from majordom_integration_sdk.peripherals import Peripheral
+from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalog
 from majordom_integration_sdk.runtime.peripherals.hardware.host import BluetoothAdapters, HostNetwork
 from majordom_integration_sdk.runtime.peripherals.hardware.usb import UsbScanner
 from majordom_integration_sdk.runtime.peripherals.providers.ble.router import BLEService
@@ -32,13 +33,14 @@ def default_peripherals(*, listen_address: str = "127.0.0.1") -> list[Peripheral
     `default_usb_drivers`) before the containers that serve over them, Docker Compose that runs those, the
     multiprotocol border router before the standalone one, the Bluetooth router before the integrations, so it takes
     every adapter. On-demand ones run only while used. The containers on the host network answer on
-    ``listen_address`` (`Compose`): the hub only by default."""
-    zeroconf = _zeroconf()
+    ``listen_address`` (`Compose`): the hub only by default. The scanner refreshes the firmware catalog Compose takes
+    the host images from."""
+    zeroconf, catalog = _zeroconf(), Catalog.default()
     return [
-        UsbScanner(),
+        UsbScanner(catalog=catalog),
         BluetoothAdapters(),
         HostNetwork(),
-        Compose(listen_address),
+        Compose(listen_address, catalog),
         silabs_multiprotocol(),
         otbr(),
         BLEService(),

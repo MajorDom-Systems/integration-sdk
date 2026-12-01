@@ -13,6 +13,7 @@ from support import changed, run, settle, state, until
 from majordom_integration_sdk import Endpoint, Need, Platform, Service
 from majordom_integration_sdk.runtime import PeripheralState, PeripheralStatus
 from majordom_integration_sdk.runtime import StatusKind as K
+from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalog
 from majordom_integration_sdk.runtime.peripherals.hardware.drivers import Silabs
 from majordom_integration_sdk.runtime.peripherals.services import builtin
 from majordom_integration_sdk.runtime.peripherals.services.compose import Compose, _Host
@@ -120,6 +121,19 @@ async def test_a_board_uart_with_a_reset_line_has_the_radio_pulsed_through_it(tm
     assert service["privileged"]  # it sees the host's /dev/gpiochip0 without a device mapping
 
 
+async def test_a_border_router_runs_the_image_the_firmware_channel_lists(tmp_path):
+    channels = Catalog.default().channels
+    images = [
+        {"name": f"ghcr.io/majordom-systems/{name}", "tag": "t", "digest": f"sha256:{name}", "platforms": []}
+        for name in ("multiprotocol", "otbr")
+    ]
+    catalog = Catalog({**channels, "stable": {**channels["stable"], "images": images}})
+    peripherals = host(), stick("sky", MULTIPAN), builtin.silabs_multiprotocol(), zigbee()
+    await run(tmp_path, FakeCompose(catalog=catalog), *peripherals)
+    image = compose(tmp_path)["silabs-multiprotocol"]["image"]
+    assert image == "ghcr.io/majordom-systems/multiprotocol@sha256:multiprotocol"
+
+
 @pytest.mark.parametrize("has_avahi", [True, False])
 async def test_the_multipan_border_router_publishes_through_the_hosts_avahi_when_it_runs(
     tmp_path, monkeypatch, has_avahi
@@ -198,9 +212,10 @@ async def test_a_wipe_empties_a_service_s_data_through_docker_in_its_own_image(t
     await runtime.stop()
     applied = len(containers.calls)
     await containers.wipe(otbr)
+    image = containers.catalog.image("ghcr.io/majordom-systems/otbr")
     assert containers.calls[applied:] == [
         ("run", "--rm", "--pull", "never", "--network", "none", "--userns", "host", "--user", "0", "--entrypoint")
-        + ("find", "-v", f"{data}:/d", otbr.compose["image"], "/d", "-mindepth", "1", "-delete")
+        + ("find", "-v", f"{data}:/d", image, "/d", "-mindepth", "1", "-delete")
     ]
 
     (data / "0_a5c.data").unlink()

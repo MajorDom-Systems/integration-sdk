@@ -36,6 +36,7 @@ from majordom_integration_sdk.errors import DeviceIdTakenError
 from majordom_integration_sdk.peripherals import Endpoint, Need, NoSettings, Peripheral, PeripheralChange, Service
 from majordom_integration_sdk.platform import Platform
 from majordom_integration_sdk.repository.memory import DeviceRepositoryMemory
+from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalog
 from majordom_integration_sdk.runtime.peripherals.providers.ble.router import BLEService
 from majordom_integration_sdk.runtime.peripherals.providers.ssdp import SSDPDiscoveryService
 from majordom_integration_sdk.runtime.peripherals.services.compose import Compose
@@ -210,8 +211,8 @@ class FakeCompose(Compose):
     """Docker Compose without Docker: it renders, keeps ports and writes ``compose.json`` as the real one, and a
     container runs and answers once applied. ``calls`` are the docker commands it would have run."""
 
-    def __init__(self, listen_address: str = "127.0.0.1"):
-        super().__init__(listen_address)
+    def __init__(self, listen_address: str = "127.0.0.1", catalog: Catalog | None = None):
+        super().__init__(listen_address, catalog)
         self.calls: list[tuple[str, ...]] = []
 
     async def _docker(self, *args: str) -> str:

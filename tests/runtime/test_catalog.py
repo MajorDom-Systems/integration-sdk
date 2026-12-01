@@ -12,7 +12,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from majordom_integration_sdk.peripherals import Endpoint
-from majordom_integration_sdk.runtime import OS_BOARD_PROFILE, Catalog, FixedRadio, Silabs, ZWave, board_profile
+from majordom_integration_sdk.runtime import (
+    OS_FIXED_BOARDS,
+    Catalog,
+    FixedRadio,
+    Silabs,
+    ZWave,
+    fixed_radios,
+    read_fixed_boards,
+)
 from majordom_integration_sdk.runtime.peripherals.hardware import catalog as module
 from majordom_integration_sdk.runtime.peripherals.hardware.catalog import CatalogError
 
@@ -20,6 +28,8 @@ SKYCONNECT = "/dev/serial/by-id/usb-Nabu_Casa_SkyConnect_v1.0_0-if00-port0"
 ZBT1 = "/dev/serial/by-id/usb-Nabu_Casa_Home_Assistant_Connect_ZBT-1_9e2adbd75b8beb119fe564a0f320645d-if00-port0"
 DONGLE_P = "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_0001-if00-port0"
 NABUCASA = "https://github.com/NabuCasa/silabs-firmware-builder/releases/download/v2026.02.23"
+MULTIPROTOCOL = "ghcr.io/majordom-systems/multiprotocol"
+PINNED = f"{MULTIPROTOCOL}@sha256:fffea529bd55890843ec6baa304baa0a3d486bd2150d988ce326b7a2eae8b151"
 
 #: What the SDK hardcoded before the catalog: the USB ids it opened unasked.
 OLD_RADIO_USB_IDS = {
@@ -33,8 +43,6 @@ OLD_RADIO_USB_IDS = {
 }
 
 PROTO = {
-    "host": "cm4",
-    "match": {"board_json": "proto-hub1-cm4-devkits"},
     "name": "proto",
     "slots": {
         "mg26": {
@@ -61,6 +69,14 @@ MULTIPAN = {
 
 def test_the_offline_fallback_knows_every_radio_usb_id_the_sdk_did():
     assert Catalog.default().usb_ids() == OLD_RADIO_USB_IDS
+
+
+def test_the_offline_fallback_pins_the_host_images_the_sdk_did():
+    catalog = Catalog.default()
+    assert catalog.image(MULTIPROTOCOL) == PINNED
+    assert catalog.image("ghcr.io/majordom-systems/otbr") == (
+        "ghcr.io/majordom-systems/otbr@sha256:463c0c141db00113d81fe29008aac8f21a165068c71a4e92c1e39a729fc5d915"
+    )
 
 
 def test_a_skyconnect_is_offered_the_mirrored_nabucasa_builds_on_the_dev_channel_only():
@@ -106,8 +122,8 @@ async def test_flashing_downloads_the_catalogs_build_and_checks_it(tmp_path, mon
     build = {"url": "https://example/sky.gbl", "sha256": hashlib.sha256(data).hexdigest(), "size": 3}
     boards = json.loads(json.dumps(Catalog.default().boards))
     boards["nabucasa/skyconnect"]["slots"]["radio"]["firmware"].append(MULTIPAN["package"])
-    doc = _channel("dev", [{**MULTIPAN, "files": {"gbl": build}}])
-    catalog = Catalog(boards, {"stable": _channel("stable", []), "dev": doc})
+    doc = _channel("dev", [{**MULTIPAN, "files": {"gbl": build}}], boards)
+    catalog = Catalog({"stable": _channel("stable", [], boards), "dev": doc})
 
     class Response:
         def read(self) -> bytes:
@@ -130,13 +146,30 @@ async def test_flashing_downloads_the_catalogs_build_and_checks_it(tmp_path, mon
 
 def test_the_env_points_at_a_local_catalog(tmp_path, monkeypatch):
     shutil.copytree(module.OFFLINE_FALLBACK, tmp_path, dirs_exist_ok=True)
-    boards = json.loads((tmp_path / "boards.json").read_text())
-    boards["boards"]["majordom/proto-hub1-cm4-devkits/r1"] = PROTO
-    (tmp_path / "boards.json").write_text(json.dumps(boards))
+    stable = json.loads((tmp_path / "stable.json").read_text())
+    stable["boards"]["majordom/proto-hub1-cm4-devkits/r1"] = PROTO
+    (tmp_path / "stable.json").write_text(json.dumps(stable))
     monkeypatch.setenv(module.CATALOG_ENV, str(tmp_path))
     assert "majordom/proto-hub1-cm4-devkits/r1" in Catalog.default().boards
     monkeypatch.delenv(module.CATALOG_ENV)
     assert "majordom/proto-hub1-cm4-devkits/r1" not in Catalog.default().boards
+
+
+def test_the_hubs_channel_picks_the_boards_and_images_and_a_radios_its_builds(monkeypatch):
+    stable_boards = {"nabucasa/skyconnect": Catalog.default().boards["nabucasa/skyconnect"]}
+    dev_boards = {**stable_boards, "majordom/proto-hub1-cm4-devkits/r1": PROTO}
+    stable = _channel("stable", [], stable_boards, images=[_image("sha256:" + "a" * 64)])
+    dev = _channel("dev", [MULTIPAN], dev_boards, images=[_image("sha256:" + "b" * 64)])
+    hub = Catalog({"stable": stable, "dev": dev})
+    assert "majordom/proto-hub1-cm4-devkits/r1" not in hub.boards and hub.image(MULTIPROTOCOL).endswith("a" * 64)
+    assert list(hub.builds("majordom/proto-hub1-cm4-devkits/r1", "dev")) == [MULTIPAN["package"]]
+    assert hub.builds("majordom/proto-hub1-cm4-devkits/r1", "stable") == {}  # not a board of stable
+    lab = Catalog({"stable": stable, "dev": dev}, "dev")
+    assert "majordom/proto-hub1-cm4-devkits/r1" in lab.boards and lab.image(MULTIPROTOCOL).endswith("b" * 64)
+    monkeypatch.setenv(module.CHANNEL_ENV, "dev")
+    assert Catalog.default().channel == "dev"
+    with pytest.raises(CatalogError, match="No such channel"):
+        Catalog({"stable": stable, "dev": dev}, "beta")
 
 
 # Refresh from the signed channel
@@ -147,10 +180,10 @@ def channel(monkeypatch) -> dict:
     """The channel served: its files and the public key signing them."""
     key, key_id = Ed25519PrivateKey.generate(), os.urandom(8)
     public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    boards = json.dumps({"schema": 1, "boards": {**Catalog.default().boards, "x/new": PROTO}}).encode()
-    files: dict = {"boards.json": boards}
+    boards, images = {**Catalog.default().boards, "x/new": PROTO}, [_image(f"sha256:{'b' * 64}")]
+    files: dict = {}
     for name in ("stable", "dev"):
-        doc = json.dumps(_channel(name, [], hashlib.sha256(boards).hexdigest())).encode()
+        doc = json.dumps(_channel(name, [], boards, images=images)).encode()
         files |= {f"{name}.json": doc, f"{name}.json.minisig": _sign(key, key_id, doc).encode()}
     served = {
         "files": files,
@@ -165,9 +198,10 @@ async def test_a_signed_channel_replaces_the_catalog(channel):
     catalog = Catalog.default()
     assert await catalog.refresh("https://example/v1", channel["key"])
     assert "x/new" in catalog.boards
+    assert catalog.image(MULTIPROTOCOL) == f"{MULTIPROTOCOL}@sha256:{'b' * 64}"
 
 
-@pytest.mark.parametrize("tamper", ["signature", "key", "expired", "boards", "offline"])
+@pytest.mark.parametrize("tamper", ["signature", "key", "expired", "schema", "offline"])
 async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel, monkeypatch, tamper):
     files = channel["files"]
     match tamper:
@@ -176,16 +210,17 @@ async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel
         case "key":
             channel["key"] = f"untrusted comment: other\n{_b64(b'Ed' + os.urandom(40))}\n"
         case "expired":
-            boards_sha256 = hashlib.sha256(files["boards.json"]).hexdigest()
-            doc = json.dumps(_channel("stable", [], boards_sha256, datetime.now(UTC) - timedelta(days=1))).encode()
+            doc = json.dumps(_channel("stable", [], {}, datetime.now(UTC) - timedelta(days=1))).encode()
             files |= {"stable.json": doc, "stable.json.minisig": channel["sign"](doc)}
-        case "boards":
-            files["boards.json"] += b" "
+        case "schema":  # the old layout: boards and images in files of their own
+            doc = json.dumps(_channel("stable", [], {}) | {"schema": 1}).encode()
+            files |= {"stable.json": doc, "stable.json.minisig": channel["sign"](doc)}
         case "offline":
             monkeypatch.setattr(module, "_fetch", lambda url: (_ for _ in ()).throw(OSError("down")))
     catalog = Catalog.default()
     assert not await catalog.refresh("https://example/v1", channel["key"])
     assert catalog.boards == Catalog.default().boards
+    assert catalog.image(MULTIPROTOCOL) == PINNED  # a hub offline still starts its radio stack
 
 
 async def test_a_channel_not_signed_by_the_bundled_key_keeps_the_offline_fallback(channel):
@@ -201,52 +236,63 @@ def test_the_minisign_verifier_rejects_a_bad_global_signature():
         module._verify(public, b"data", signature.replace("trusted comment: t", "trusted comment: u"))
 
 
-# Board profiles
+# Fixed boards: the boards wired to the host, named by the OS image
 
 
-def test_no_profile_by_default_diy_and_library_mode():
-    assert board_profile(None) == []
-    assert Path("/etc/majordom/board.json") == OS_BOARD_PROFILE
+def test_no_fixed_boards_without_the_os_images_list(tmp_path):
+    assert read_fixed_boards(tmp_path / "fixed-boards") == []
+    assert Path("/etc/majordom/fixed-boards") == OS_FIXED_BOARDS
+    assert fixed_radios([]) == []
 
 
-def test_the_os_images_profile_in_the_firmware_repos_format(tmp_path):
-    profile = tmp_path / "board.json"
-    profile.write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "board": "proto-hub1-cm4-devkits",
-                "revision": 1,
-                "slots": [
-                    {
-                        "name": "mg26",
-                        "path": "/dev/ttyAMA3",
-                        "driver": "silabs",
-                        "firmware": "multipan-rcp",
-                        "params": {"baud": 115200, "flow_control": False, "reset_gpio": "gpiochip0:23"},
-                    },
-                    {"name": "zwave", "path": "/dev/ttyAMA4", "driver": "zwave", "params": {"baud": 115200}},
-                ],
-            }
-        )
-    )
-    assert board_profile(profile) == PROTO_RADIOS
+def test_the_os_images_list_names_catalog_boards_and_local_board_tomls(tmp_path):
+    listed = tmp_path / "fixed-boards"
+    listed.write_text("# the hub\nmajordom/proto-hub1-cm4-devkits/r1\n\n  kit.toml  \n/opt/audio.toml\n")
+    assert read_fixed_boards(listed) == [
+        "majordom/proto-hub1-cm4-devkits/r1",
+        str(tmp_path / "kit.toml"),
+        "/opt/audio.toml",
+    ]
 
 
-def test_the_hubs_older_bare_list_profile(tmp_path):
-    profile = tmp_path / "board.json"
-    profile.write_text(json.dumps([{"id": "zwave", "path": "/dev/ttyAMA4", "driver": "zwave"}]))
-    assert board_profile(profile) == [FixedRadio("zwave", "/dev/ttyAMA4", "zwave")]
-
-
-def test_a_catalog_board_id_builds_its_profile():
-    boards = {**Catalog.default().boards, "majordom/proto-hub1-cm4-devkits/r1": PROTO}
-    catalog = Catalog(boards, {"stable": _channel("stable", []), "dev": _channel("dev", [MULTIPAN])})
-    assert board_profile("proto-hub1-cm4-devkits", catalog) == PROTO_RADIOS
-    profile = catalog.profile("proto-hub1-cm4-devkits/r1", [Silabs(catalog)])
-    assert (profile["revision"], [slot["name"] for slot in profile["slots"]]) == (1, ["mg26", "zwave"])
+def test_a_catalog_board_runs_its_slots_from_the_channel():
+    catalog = _proto_catalog()
+    assert fixed_radios(["proto-hub1-cm4-devkits"], catalog) == PROTO_RADIOS
+    assert fixed_radios(["majordom/proto-hub1-cm4-devkits/r1"], catalog) == PROTO_RADIOS
+    assert ("10c4", "ea60") in catalog.usb_ids() and catalog.usb_board(SKYCONNECT) == "nabucasa/skyconnect"
     with pytest.raises(CatalogError, match="No host-wired board"):
-        board_profile("skyconnect", catalog)
+        fixed_radios(["skyconnect"], catalog)
+
+
+def test_a_local_board_toml_runs_like_a_catalog_board(tmp_path):
+    kit = tmp_path / "kit.toml"
+    reset = 'reset = { gpio = "gpiochip0:23" }\ndefault = "mg26-multipan-pa04-pa05"\n'
+    kit.write_text(f'name = "kit"\n[slots.mg26]\n{MG26_TOML}{reset}')
+    assert fixed_radios([str(kit)], _proto_catalog()) == PROTO_RADIOS[:1]
+
+
+def test_boards_combine_unless_they_share_a_pin_or_a_slot_name(tmp_path):
+    audio, clash, twin = tmp_path / "audio.toml", tmp_path / "clash.toml", tmp_path / "twin.toml"
+    audio.write_text(f'name = "audio"\n[slots.audio]\n{MG26_TOML.replace("ttyAMA3", "ttyAMA5")}')
+    clash.write_text(f'name = "clash"\n[slots.extra]\n{MG26_TOML.replace("ttyAMA3", "ttyAMA4")}')
+    twin.write_text(f'name = "twin"\n[slots.zwave]\n{MG26_TOML.replace("ttyAMA3", "ttyAMA6")}')
+    catalog = _proto_catalog()
+    radios = fixed_radios(["proto-hub1-cm4-devkits", str(audio)], catalog)
+    assert radios == [*PROTO_RADIOS, FixedRadio("audio", "/dev/ttyAMA5", "silabs", None, {})]
+    with pytest.raises(CatalogError, match="/dev/ttyAMA4"):
+        fixed_radios(["proto-hub1-cm4-devkits", str(clash)], catalog)
+    with pytest.raises(CatalogError, match="zwave"):
+        fixed_radios(["proto-hub1-cm4-devkits", str(twin)], catalog)
+
+
+MG26_TOML = 'pins = { uart = "/dev/ttyAMA3" }\nfirmware = ["mg26-multipan-pa04-pa05"]\n'
+
+
+def _proto_catalog() -> Catalog:
+    """The proto board on dev only, as the firmware repo lists it."""
+    boards = Catalog.default().boards
+    dev = {**boards, "majordom/proto-hub1-cm4-devkits/r1": PROTO}
+    return Catalog({"stable": _channel("stable", [], dict(boards)), "dev": _channel("dev", [MULTIPAN], dev)})
 
 
 PROTO_RADIOS = [
@@ -261,21 +307,28 @@ PROTO_RADIOS = [
 ]
 
 
-def _channel(name: str, items: list[dict], boards_sha256: str = "", expires: datetime | None = None) -> dict:
-    """A manifest as the firmware repo's manifest_gen writes it."""
+def _channel(
+    name: str, items: list[dict], boards: dict, expires: datetime | None = None, images: list[dict] | None = None
+) -> dict:
+    """A channel document as the firmware repo's manifest_gen writes it."""
     expires = expires or datetime.now(UTC) + timedelta(days=90)
     firmware: dict = {}
     for item in items:
         firmware.setdefault(item["package"], []).append(item)
     return {
-        "schema": 1,
+        "schema": 2,
         "channel": name,
         "issued_at": "2026-11-20T00:00:00Z",
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "boards_sha256": boards_sha256,
         "policy": {"downgrade": name == "dev"},
         "firmware": firmware,
+        "boards": boards,
+        "images": images or [],
     }
+
+
+def _image(digest: str) -> dict:
+    return {"name": MULTIPROTOCOL, "tag": "sisdk", "digest": digest, "platforms": ["linux/arm64", "linux/amd64"]}
 
 
 def _sign(key: Ed25519PrivateKey, key_id: bytes, data: bytes, comment: str = "t") -> str:

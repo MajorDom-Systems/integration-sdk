@@ -19,6 +19,7 @@ from typing import Any
 
 from majordom_integration_sdk.files import read_json, write_json
 from majordom_integration_sdk.peripherals import Bound, Endpoint, Peripheral, Service
+from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalog
 
 log = logging.getLogger(__name__)
 
@@ -36,13 +37,15 @@ class Compose(Peripheral):
     services wait, saying so.
 
     ``listen_address`` is where the services on the host network answer, ``{host.listen_address}``: loopback, the hub
-    only, by default; ``0.0.0.0`` to serve other hosts, where nothing guards them."""
+    only, by default; ``0.0.0.0`` to serve other hosts, where nothing guards them. ``{images[<name>]}`` is a host image
+    at the digest the firmware ``catalog`` lists: the channel's once a refresh took it, else the offline fallback's."""
 
     name = "compose"
     is_on_demand = True
 
-    def __init__(self, listen_address: str = "127.0.0.1"):
+    def __init__(self, listen_address: str = "127.0.0.1", catalog: Catalog | None = None):
         self.listen_address = listen_address
+        self.catalog = catalog or Catalog.default()
         self._running: dict[str, Service] = {}
         self._tentative: dict[str, dict[str, int]] = {}  # the ports a service that doesn't run would get
         self._rendered: dict[str, Mapping[str, Any]] = {}  # what each one runs with, rendered when it was created
@@ -107,7 +110,7 @@ class Compose(Peripheral):
         if service.name in self._running:
             raise RuntimeError(f"{service.name} runs: its container would write on")
         folder = service.platform.documents_folder(service)
-        if not (image := service.compose.get("image")) or not any(folder.iterdir()):
+        if not (image := _render(service.compose.get("image"), self._values(service))) or not any(folder.iterdir()):
             return  # no container of its own, or nothing to remove
         await self._docker(
             *("run", "--rm", "--pull", "never", "--network", "none", "--userns", "host", "--user", "0"),
@@ -124,6 +127,7 @@ class Compose(Peripheral):
             "settings": service.settings,
             "platform": service.platform,
             "host": _Host(self.listen_address),
+            "images": _Images(self.catalog),
             "ports": SimpleNamespace(**self._ports(service)),
         }
 
@@ -279,6 +283,14 @@ class _Host:
                 if destination == "00000000":
                     return name
         return "eth0"
+
+
+class _Images:
+    def __init__(self, catalog: Catalog):
+        self.catalog = catalog
+
+    def __getitem__(self, name: str) -> str:
+        return self.catalog.image(name)
 
 
 class _Formatter(string.Formatter):

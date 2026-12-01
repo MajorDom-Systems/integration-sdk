@@ -8,10 +8,11 @@ from majordom_integration_sdk.runtime.defaults import default_peripherals
 from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalog
 from majordom_integration_sdk.runtime.peripherals.hardware.drivers import Silabs, ZWave, default_usb_drivers
 from majordom_integration_sdk.runtime.peripherals.hardware.fixed import (
-    OS_BOARD_PROFILE,
+    OS_FIXED_BOARDS,
     FixedPeripherals,
     FixedRadio,
-    board_profile,
+    fixed_radios,
+    read_fixed_boards,
 )
 from majordom_integration_sdk.runtime.peripherals.hardware.host import BluetoothAdapters, HostNetwork
 from majordom_integration_sdk.runtime.peripherals.hardware.usb import Radio, RadioBusy, UsbScanner
@@ -51,8 +52,9 @@ __all__ = [
     "ZWave",
     "FixedPeripherals",
     "FixedRadio",
-    "board_profile",
-    "OS_BOARD_PROFILE",
+    "fixed_radios",
+    "read_fixed_boards",
+    "OS_FIXED_BOARDS",
     "Catalog",
     "BluetoothAdapters",
     "HostNetwork",
