@@ -15,7 +15,6 @@ import tomllib
 import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -75,17 +74,19 @@ class Catalog:
 
     async def refresh(self, url: str = CHANNEL_URL, public_key: str | None = None) -> bool:
         """Take the channel's catalog at ``url`` if its manifests are signed by ``public_key`` (minisign, the bundled
-        one by default) and not expired; otherwise keep this one."""
+        one by default) and none is older than this one's; otherwise keep this one."""
         try:
             key = public_key or CHANNEL_KEY.read_text()
             files = await asyncio.to_thread(_download, url)
             for name in CHANNELS:
                 _verify(key, files[f"{name}.json"], files[f"{name}.json.minisig"].decode())
             fresh = {channel: json.loads(files[f"{channel}.json"]) for channel in CHANNELS}
-            now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             for channel, doc in fresh.items():
-                if doc["schema"] != SCHEMA or doc["expires_at"] < now:
-                    raise CatalogError(f"The {channel} manifest is expired or of another schema")
+                if doc["schema"] != SCHEMA:
+                    raise CatalogError(f"The {channel} manifest is of another schema")
+                # A replayed older manifest is the only harm a signed one can do; `expires_at` is ignored.
+                if doc["issued_at"] < self.channels[channel]["issued_at"]:
+                    raise CatalogError(f"The {channel} manifest is older than the one at hand")
         except Exception as error:
             log.info(f"Keeping the firmware catalog at hand, the channel's isn't usable: {error!r}")
             return False
