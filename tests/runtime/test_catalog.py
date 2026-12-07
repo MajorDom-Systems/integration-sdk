@@ -201,7 +201,7 @@ async def test_a_signed_channel_replaces_the_catalog(channel):
     assert catalog.image(MULTIPROTOCOL) == f"{MULTIPROTOCOL}@sha256:{'b' * 64}"
 
 
-@pytest.mark.parametrize("tamper", ["signature", "key", "expired", "schema", "offline"])
+@pytest.mark.parametrize("tamper", ["signature", "key", "older", "schema", "offline"])
 async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel, monkeypatch, tamper):
     files = channel["files"]
     match tamper:
@@ -209,8 +209,9 @@ async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel
             files["dev.json"] = files["dev.json"].replace(b'"dev"', b'"Dev"')
         case "key":
             channel["key"] = f"untrusted comment: other\n{_b64(b'Ed' + os.urandom(40))}\n"
-        case "expired":
-            doc = json.dumps(_channel("stable", [], {}, datetime.now(UTC) - timedelta(days=1))).encode()
+        case "older":  # a replay of a manifest older than the one at hand
+            bundled = datetime.fromisoformat(Catalog.default().channels["stable"]["issued_at"])
+            doc = json.dumps(_channel("stable", [], {}, bundled - timedelta(seconds=1))).encode()
             files |= {"stable.json": doc, "stable.json.minisig": channel["sign"](doc)}
         case "schema":  # the old layout: boards and images in files of their own
             doc = json.dumps(_channel("stable", [], {}) | {"schema": 1}).encode()
@@ -221,6 +222,32 @@ async def test_a_channel_that_doesnt_verify_leaves_the_catalog_as_it_was(channel
     assert not await catalog.refresh("https://example/v1", channel["key"])
     assert catalog.boards == Catalog.default().boards
     assert catalog.image(MULTIPROTOCOL) == PINNED  # a hub offline still starts its radio stack
+
+
+@pytest.mark.parametrize("change", ["same issue", "no expiry", "expired"])
+async def test_a_channel_as_new_as_the_catalog_is_taken_whatever_its_expiry(channel, change):
+    stable = _channel("stable", [], {**Catalog.default().boards, "x/new": PROTO})
+    match change:
+        case "same issue":
+            stable["issued_at"] = Catalog.default().channels["stable"]["issued_at"]
+        case "no expiry":
+            del stable["expires_at"]
+        case "expired":
+            stable["expires_at"] = "2026-01-01T00:00:00Z"
+    doc = json.dumps(stable).encode()
+    channel["files"] |= {"stable.json": doc, "stable.json.minisig": channel["sign"](doc)}
+    catalog = Catalog.default()
+    assert await catalog.refresh("https://example/v1", channel["key"])
+    assert "x/new" in catalog.boards
+
+
+async def test_a_refreshed_catalog_takes_no_channel_older_than_the_one_it_took(channel):
+    catalog = Catalog.default()
+    assert await catalog.refresh("https://example/v1", channel["key"])
+    doc = json.dumps(_channel("dev", [], {}, datetime.now(UTC) - timedelta(minutes=5))).encode()
+    channel["files"] |= {"dev.json": doc, "dev.json.minisig": channel["sign"](doc)}
+    assert not await catalog.refresh("https://example/v1", channel["key"])
+    assert "x/new" in catalog.channels["dev"]["boards"]
 
 
 async def test_a_channel_not_signed_by_the_bundled_key_keeps_the_offline_fallback(channel):
@@ -308,18 +335,18 @@ PROTO_RADIOS = [
 
 
 def _channel(
-    name: str, items: list[dict], boards: dict, expires: datetime | None = None, images: list[dict] | None = None
+    name: str, items: list[dict], boards: dict, issued: datetime | None = None, images: list[dict] | None = None
 ) -> dict:
     """A channel document as the firmware repo's manifest_gen writes it."""
-    expires = expires or datetime.now(UTC) + timedelta(days=90)
+    issued = issued or datetime.now(UTC)
     firmware: dict = {}
     for item in items:
         firmware.setdefault(item["package"], []).append(item)
     return {
         "schema": 2,
         "channel": name,
-        "issued_at": "2026-11-20T00:00:00Z",
-        "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "issued_at": issued.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "expires_at": (issued + timedelta(days=90)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "policy": {"downgrade": name == "dev"},
         "firmware": firmware,
         "boards": boards,
