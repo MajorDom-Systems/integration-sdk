@@ -552,12 +552,25 @@ async def test_the_catalog_refresh_can_be_turned_off(tmp_path, sticks, monkeypat
 async def test_silabs_without_the_flasher_says_so_once_and_recognises_nothing(monkeypatch, caplog):
     from majordom_integration_sdk.runtime.peripherals.hardware import drivers
 
-    monkeypatch.setattr(drivers.shutil, "which", lambda name: None)
+    monkeypatch.setattr(drivers.shutil, "which", lambda name, path=None: None)
     silabs = drivers.Silabs(Catalog.default())
 
     assert await silabs.identify("/dev/ttyUSB0") is None
     assert await silabs.identify("/dev/ttyUSB1") is None
     assert [r.levelname for r in caplog.records if "silabs extra" in r.message] == ["ERROR"]
+
+
+async def test_silabs_finds_the_flasher_beside_its_python_off_the_path(tmp_path, monkeypatch):
+    """A service started as .venv/bin/python, without the venv's bin on PATH."""
+    from majordom_integration_sdk.runtime.peripherals.hardware import drivers
+
+    flasher = tmp_path / drivers.FLASHER
+    flasher.write_text("#!/bin/sh\necho Detected ApplicationType.CPC\n")
+    flasher.chmod(0o755)
+    monkeypatch.setattr(drivers.sys, "executable", str(tmp_path / "python"))
+    monkeypatch.setenv("PATH", "/nonexistent")
+
+    assert await drivers.Silabs(Catalog.default()).identify("/dev/ttyUSB0") == "multipan-rcp"
 
 
 async def test_silabs_probes_cpc_first_and_once_more_after_a_failed_probe(monkeypatch):
