@@ -8,6 +8,7 @@ import hashlib
 import logging
 import re
 import shutil
+import sys
 import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
@@ -42,7 +43,7 @@ class Silabs(UsbDriver):
     _probes = "cpc:460800,cpc:115200,cpc:230400,ezsp:115200,ezsp:460800,spinel:460800"
 
     async def identify(self, path: str) -> str | None:
-        if not shutil.which(FLASHER):
+        if not _flasher_executable():
             if not self._is_flasher_missing_reported:
                 log.error(f"{FLASHER} isn't installed: Silicon Labs sticks stay unrecognised; install the silabs extra")
                 self._is_flasher_missing_reported = True
@@ -116,10 +117,15 @@ FLASHER = "universal-silabs-flasher"
 PROBE_RETRY_DELAY = 3
 
 
+def _flasher_executable() -> str | None:
+    """On the PATH, or beside the running Python: a service started as .venv/bin/python has no venv bin on its PATH."""
+    return shutil.which(FLASHER) or shutil.which(FLASHER, path=str(Path(sys.executable).parent))
+
+
 async def _flasher(path: str, *args: str) -> str:
     """Run universal-silabs-flasher (GPL-3.0, so a separate process; the `silabs` extra installs it)."""
     process = await asyncio.create_subprocess_exec(
-        FLASHER, "--device", path, *args,
+        _flasher_executable() or FLASHER, "--device", path, *args,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )  # fmt: skip
