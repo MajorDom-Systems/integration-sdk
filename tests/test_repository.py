@@ -38,7 +38,9 @@ class _MyDevice(Device[_PairingData]):
     pass
 
 
-def make_my_device(device_id=None, token: str = "secret", integration: str = "example", physical_id=None) -> _MyDevice:
+def make_my_device(
+    device_id=None, token: str = "secret", integration: str | None = "example", physical_id=None
+) -> _MyDevice:
     return _MyDevice(
         id=device_id or uuid4(),
         physical_id=physical_id or uuid4(),

@@ -81,8 +81,9 @@ class DevicePair(Base):
 
 class DeviceInfo(DevicePatch):
     id: UUID = Field(frozen=True)  # Hub-owned, set at the pairing write, never changes
-    transport: str
-    integration: str
+    # None on a record created ahead of its pairing (e.g. imported); its pairing sets both
+    transport: str | None = None
+    integration: str | None = None
     manufacturer: str | None
     # Manufacturer-provided, read-only description of the device (a model blurb / product name).
     # Integrations set it when the protocol exposes one; the Hub never edits it. (User-editable
