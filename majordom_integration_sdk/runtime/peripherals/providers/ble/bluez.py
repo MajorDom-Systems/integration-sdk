@@ -129,6 +129,15 @@ _FLAGLESS_SERVICES = [b"\xd2\xfc", b"\x95\xfe", b"\x3d\xfd"]
 _EVERY_ADVERTISER = [OrPattern(0, AdvertisementDataType.FLAGS, bytes([flags])) for flags in range(0x20)] + [
     OrPattern(0, AdvertisementDataType.SERVICE_DATA_UUID16, uuid) for uuid in _FLAGLESS_SERVICES
 ]
+# BlueZ before 5.88 sized its add-monitor command in a byte: 8 patterns (34 bytes each) overflowed it and corrupted
+# bluetoothd (double free, SEGV; fixed by bluez 5cf94acaea), and from 5.88 it drops the patterns past the controller's
+# maximum (16 on a Pi). So every 7 patterns are a monitor, and a scanner, of their own.
+_PATTERNS_PER_MONITOR = 7
+
+
+async def _stop_all(scanners: list[BleakScanner]):
+    for scanner in scanners:
+        await scanner.stop()
 
 
 class LocalAdapter:
@@ -139,7 +148,7 @@ class LocalAdapter:
     def __init__(self, adapter: str | None = None):
         self.name = adapter or "local"
         self._options = {"bluez": {"adapter": adapter}} if adapter else {}
-        self._scanner: BleakScanner | None = None
+        self._scanners: list[BleakScanner] = []  # running: one, or a passive scan's one per monitor
         self._devices: dict[str, BLEDevice] = {}  # address -> last seen; connecting by it skips a scan
         self.is_passive = False  # set: a passive scan of every advertiser, the listeners' matchers choose
         self._is_passive_refused = False  # refused, or deaf: it scans actively from then on
@@ -155,7 +164,7 @@ class LocalAdapter:
         if self.is_passive == (not is_active):
             return
         self.is_passive = not is_active
-        if self._scanner and self._on_advertisement:  # scanning: again, in the new mode
+        if self._scanners and self._on_advertisement:  # scanning: again, in the new mode
             await self.stop()
             await self.start(self._on_advertisement)
 
@@ -184,29 +193,41 @@ class LocalAdapter:
         # no one falls back to active (`_note_deafness`). Who filters is only logged, it never holds the scan.
         self._is_heard = False
         if self.is_passive and not self._is_passive_refused:
-            bluez = {**self._options.get("bluez", {}), "or_patterns": _EVERY_ADVERTISER}
+            bluez = self._options.get("bluez", {})
+            step = _PATTERNS_PER_MONITOR
+            monitors = [_EVERY_ADVERTISER[i : i + step] for i in range(0, len(_EVERY_ADVERTISER), step)]
             try:  # macOS refuses a passive scan already when the scanner is made
-                self._scanner = BleakScanner(detection_callback=on_detection, scanning_mode="passive", bluez=bluez)
-                await self._scanner.start()
+                # bleak hands each of the adapter's scanners every advert: the last one reports, the others add patterns
+                for patterns in monitors[1:] + monitors[:1]:
+                    callback = on_detection if patterns is monitors[0] else None
+                    scanner = BleakScanner(
+                        detection_callback=callback, scanning_mode="passive", bluez={**bluez, "or_patterns": patterns}
+                    )
+                    await scanner.start()
+                    self._scanners.append(scanner)
                 self._passive_since = monotonic()
                 if sys.platform == "linux" and not self._filter_check:
                     self._filter_check = asyncio.create_task(self._log_filtering())
                 return
             except Exception as e:
                 # BlueZ's advertisement monitor is missing (an old or non-experimental bluetoothd)
+                with contextlib.suppress(Exception):
+                    await _stop_all(self._scanners)
+                self._scanners = []
                 logger.warning(f"BLE {self.name} can't scan passively, scanning actively: {e}")
                 self._is_passive_refused = True
         self.is_passive = False
-        self._scanner = BleakScanner(detection_callback=on_detection, **self._options)
-        await self._scanner.start()
+        scanner = BleakScanner(detection_callback=on_detection, **self._options)
+        await scanner.start()
+        self._scanners = [scanner]
 
     async def stop(self):
         async with self._scan_lock:
             self._is_scan_wanted = False
-            scanner, self._scanner = self._scanner, None
-            if scanner:
+            scanners, self._scanners = self._scanners, []
+            if scanners:
                 self._note_deafness()
-                await scanner.stop()
+                await _stop_all(scanners)
 
     def _note_deafness(self):
         """A passive scan ending that ran a while and heard no one: it scans actively from then on."""
@@ -237,16 +258,16 @@ class LocalAdapter:
         # and restart the scan, not for the connect, which may take bleak's whole timeout
         async with self._scan_lock:
             self._connects += 1
-            scanner, self._scanner = self._scanner, None
+            scanners, self._scanners = self._scanners, []
         try:
-            if scanner:
+            if scanners:
                 self._note_deafness()
-                await scanner.stop()
+                await _stop_all(scanners)
             await client.connect()
         finally:
             async with self._scan_lock:
                 self._connects -= 1
-                if not self._connects and self._is_scan_wanted and not self._scanner:
+                if not self._connects and self._is_scan_wanted and not self._scanners:
                     await self._open_scanner()
         return _BleakConnection(client, self._options.get("bluez", {}).get("adapter") or "hci0")
 

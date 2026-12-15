@@ -515,7 +515,8 @@ async def test_local_adapters_hear_every_advertiser_and_the_matchers_choose(scan
     ble.register(everything, [BLEMatcher()])
     await ble.start()
     assert scanners[-1]["mode"] == "passive"
-    assert {(0, T.FLAGS, b"\x02"), (0, T.FLAGS, b"\x06"), (0, T.FLAGS, b"\x1a")} <= set(scanners[-1]["patterns"])
+    patterns = {p for scanner in scanners if scanner["scanning"] for p in scanner["patterns"]}
+    assert {(0, T.FLAGS, b"\x02"), (0, T.FLAGS, b"\x06"), (0, T.FLAGS, b"\x1a")} <= patterns
 
     hear = scanners[-1]["on_detection"]
     hear(BLEDevice("AA", None, {}), AdvertisementData(None, {APPLE: b"\x10\x05"}, {}, [], None, -60, ()))
@@ -524,6 +525,46 @@ async def test_local_adapters_hear_every_advertiser_and_the_matchers_choose(scan
     assert [i.device.address for i in matter.found] == ["BB"]
     assert len(everything.found) == 2
     await ble.stop()
+
+
+async def test_a_passive_scan_keeps_each_bluez_monitor_under_8_patterns(scanners):
+    """BlueZ before 5.88 overflowed its add-monitor command from 8 patterns on and crashed (a Pi 4, 2026-12-15)."""
+    from majordom_integration_sdk.runtime.peripherals.providers.ble.bluez import _EVERY_ADVERTISER, LocalAdapter
+
+    adapter = LocalAdapter("hci0")
+    await adapter.set_scan_mode(is_active=False)
+    await adapter.start(lambda device, adv: None)
+
+    assert all(scanner["mode"] == "passive" and len(scanner["patterns"]) <= 7 for scanner in scanners)
+    assert sorted(p for scanner in scanners for p in scanner["patterns"]) == sorted(_EVERY_ADVERTISER)
+    assert [scanner["on_detection"] is not None for scanner in scanners] == [False] * (len(scanners) - 1) + [True]
+    await adapter.stop()
+    assert not any(scanner["scanning"] for scanner in scanners)
+
+
+async def test_a_passive_scan_refused_midway_leaves_no_monitor_and_scans_actively(scanners, monkeypatch):
+    from majordom_integration_sdk.runtime.peripherals.providers.ble import bluez as module
+    from majordom_integration_sdk.runtime.peripherals.providers.ble.bluez import LocalAdapter
+
+    Scanner = module.BleakScanner
+
+    class Refusing(Scanner):
+        async def start(self):
+            if self.args["mode"] == "passive" and len(scanners) == 2:
+                raise RuntimeError("no more monitors")
+            await super().start()
+
+    monkeypatch.setattr(module, "BleakScanner", Refusing)
+    adapter = LocalAdapter("hci0")
+    await adapter.set_scan_mode(is_active=False)
+    await adapter.start(lambda device, adv: None)
+
+    assert [(scanner["mode"], scanner["scanning"]) for scanner in scanners] == [
+        ("passive", False),
+        ("passive", False),
+        ("active", True),
+    ]
+    await adapter.stop()
 
 
 async def test_local_adapters_scan_passively_and_actively_in_bursts(scanners):
@@ -591,7 +632,7 @@ async def test_a_passive_scan_that_hears_someone_stays_passive(scanners, monkeyp
 
     await ble.scan_actively(0.05)
     await asyncio.sleep(0.1)
-    assert [scanner["mode"] for scanner in scanners] == ["passive", "active", "passive"]
+    assert [scanner["mode"] for scanner in scanners if scanner["on_detection"]] == ["passive", "active", "passive"]
     await ble.stop()
 
 
