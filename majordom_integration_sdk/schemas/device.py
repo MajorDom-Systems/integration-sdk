@@ -67,7 +67,7 @@ class DevicePatch(Base):
 
 
 class DeviceCreate(DevicePatch):
-    discovery_id: UUID  # | None = None
+    discovery_id: UUID | None = None  # None: a record ahead of its pairing (the Hub saves it unpaired)
     credentials: ProvidedCredentials | None = None
 
 
