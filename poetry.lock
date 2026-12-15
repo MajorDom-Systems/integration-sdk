@@ -3881,4 +3881,4 @@ silabs = ["universal-silabs-flasher"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<4.0"
-content-hash = "05cebe7989038fa2c6d1ee2c50f0a151a1e8adbdde96d0bb5568fd4ead34d984"
+content-hash = "cc5a5133cf50a6bf1809f3b4125131ba857d96411eadf73848a558510b94063e"
