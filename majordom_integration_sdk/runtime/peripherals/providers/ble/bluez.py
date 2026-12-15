@@ -40,8 +40,9 @@ _agents = itertools.count()
 Answer = tuple[str, list[Any]] | str  # (signature, body) to return, or the name of the error to raise
 
 # A passive scan that heard no one this long is deaf: a Pi 4's BCM43455 under BlueZ 5.82 hears nothing through it
-# (2026-12-15), and every restart of it tore the advertisement monitor down, which crashed that bluetoothd.
-_PASSIVE_DEAF_SEC = 60.0
+# (2026-12-15), and every restart of it tore the advertisement monitor down, which crashed that bluetoothd. Under the
+# router's first silence (60 s, counted from just before the scan starts), so its first restart already falls back.
+_PASSIVE_DEAF_SEC = 45.0
 
 
 def agent_answer(member: str, body: list[Any], device_path: str) -> Answer:
