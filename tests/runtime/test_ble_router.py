@@ -1,6 +1,7 @@
 """The Bluetooth router: what listeners hear from several radios, and which radio connects."""
 
 import asyncio
+import logging
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -549,6 +550,72 @@ async def test_an_adapter_without_passive_scanning_scans_actively(scanners, capl
     await asyncio.sleep(0.05)  # the burst ends: back to passive, refused
     assert scanners[-1]["mode"] == "active"
     assert "can't scan passively" in caplog.text
+    await ble.stop()
+
+
+async def test_a_passive_scan_that_hears_no_one_scans_actively_from_then_on(scanners, monkeypatch, caplog):
+    """A Pi 4 (BCM43455, BlueZ 5.82): the passive scan is deaf, and each restart of it crashed bluetoothd."""
+    from majordom_integration_sdk.runtime.peripherals.providers.ble import bluez as module
+    from majordom_integration_sdk.runtime.peripherals.providers.ble.bluez import LocalAdapter
+
+    monkeypatch.setattr(module, "_PASSIVE_DEAF_SEC", 0.01)
+    ble = BLEService(sources=[LocalAdapter("hci0")])
+    ble._silence_sec = 0.02
+    await ble.start()
+    assert scanners[-1]["mode"] == "passive"
+
+    await asyncio.sleep(0.03)
+    await ble._revive_silent()
+    assert scanners[-1]["mode"] == "active" and "heard no one scanning passively" in caplog.text
+
+    await ble.scan_actively(0.05)
+    await asyncio.sleep(0.1)  # a burst ends: still active
+    assert scanners[-1]["mode"] == "active"
+    await ble.stop()
+
+
+async def test_a_passive_scan_that_hears_someone_stays_passive(scanners, monkeypatch):
+    from bleak.backends.device import BLEDevice
+    from bleak.backends.scanner import AdvertisementData
+
+    from majordom_integration_sdk.runtime.peripherals.providers.ble import bluez as module
+    from majordom_integration_sdk.runtime.peripherals.providers.ble.bluez import LocalAdapter
+
+    monkeypatch.setattr(module, "_PASSIVE_DEAF_SEC", 0.01)
+    ble = BLEService(sources=[LocalAdapter("hci0")])
+    await ble.start()
+    scanners[-1]["on_detection"](
+        BLEDevice("AA", None, {}), AdvertisementData("Lamp", {APPLE: b"\x10"}, {}, [], None, -60, ())
+    )  # named: no name burst
+    await asyncio.sleep(0.03)
+
+    await ble.scan_actively(0.05)
+    await asyncio.sleep(0.1)
+    assert [scanner["mode"] for scanner in scanners] == ["passive", "active", "passive"]
+    await ble.stop()
+
+
+async def test_the_passive_filtering_is_checked_but_never_holds_the_scan(scanners, monkeypatch, caplog):
+    """No controller offload: BlueZ filters in software, and that is tried all the same (a Pi 5 hears through it)."""
+    from majordom_integration_sdk.runtime.peripherals.providers.ble import bluez as module
+    from majordom_integration_sdk.runtime.peripherals.providers.ble.bluez import LocalAdapter
+
+    checked = asyncio.Event()
+
+    async def no_offload(adapter: str) -> list[str]:
+        await checked.wait()
+        return []
+
+    monkeypatch.setattr(module, "_offload_features", no_offload)
+    monkeypatch.setattr(module.sys, "platform", "linux")
+    caplog.set_level(logging.INFO)
+    ble = BLEService(sources=[LocalAdapter("hci0")])
+    await ble.start()
+    assert scanners[-1]["mode"] == "passive"  # scanning before the check answered
+
+    checked.set()
+    await settle()
+    assert "BLE hci0 scans passively, filtered by BlueZ in software: the controller has no offload" in caplog.text
     await ble.stop()
 
 

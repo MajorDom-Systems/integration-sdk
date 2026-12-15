@@ -13,6 +13,7 @@ import itertools
 import logging
 import sys
 from collections.abc import Callable
+from time import monotonic
 from typing import Any
 
 from bleak import BleakClient, BleakScanner
@@ -38,6 +39,10 @@ _agents = itertools.count()
 
 Answer = tuple[str, list[Any]] | str  # (signature, body) to return, or the name of the error to raise
 
+# A passive scan that heard no one this long is deaf: a Pi 4's BCM43455 under BlueZ 5.82 hears nothing through it
+# (2026-12-15), and every restart of it tore the advertisement monitor down, which crashed that bluetoothd.
+_PASSIVE_DEAF_SEC = 60.0
+
 
 def agent_answer(member: str, body: list[Any], device_path: str) -> Answer:
     """What the agent answers bluetoothd's ``member`` call; anything not about ``device_path`` is refused."""
@@ -48,6 +53,31 @@ def agent_answer(member: str, body: list[Any], device_path: str) -> Answer:
     if member in ("RequestAuthorization", "RequestConfirmation"):  # Just Works: nothing to compare without a display
         return "", []
     return REJECTED  # passkeys and PIN codes (BR/EDR), service authorization, displays we don't have
+
+
+async def _offload_features(adapter: str) -> list[str]:
+    """The passive-scan filtering the controller does itself (BlueZ's AdvertisementMonitorManager1.SupportedFeatures,
+    e.g. controller-patterns); none: BlueZ filters in software."""
+    from dbus_fast import BusType, Message, MessageType
+    from dbus_fast.aio import MessageBus
+
+    bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+    try:
+        reply = await bus.call(
+            Message(
+                destination="org.bluez",
+                path=f"/org/bluez/{adapter}",
+                interface="org.freedesktop.DBus.Properties",
+                member="Get",
+                signature="ss",
+                body=["org.bluez.AdvertisementMonitorManager1", "SupportedFeatures"],
+            )
+        )
+    finally:
+        bus.disconnect()
+    if reply is None or reply.message_type == MessageType.ERROR:
+        raise ConnectionError(reply.body if reply else "no reply")
+    return list(reply.body[0].value)
 
 
 def device_path(adapter: str, address: str) -> str:
@@ -111,7 +141,10 @@ class LocalAdapter:
         self._scanner: BleakScanner | None = None
         self._devices: dict[str, BLEDevice] = {}  # address -> last seen; connecting by it skips a scan
         self.is_passive = False  # set: a passive scan of every advertiser, the listeners' matchers choose
-        self._is_passive_refused = False
+        self._is_passive_refused = False  # refused, or deaf: it scans actively from then on
+        self._passive_since: float | None = None  # the passive scan running started then
+        self._is_heard = False  # anyone, since the scan running started
+        self._filter_check: asyncio.Task | None = None  # once: who filters the passive scan, said in the log
         self._on_advertisement: OnAdvertisement | None = None
         self._scan_lock = asyncio.Lock()
         self._is_scan_wanted = False  # started and not stopped: it scans again once no connect is underway
@@ -137,6 +170,7 @@ class LocalAdapter:
         assert on_advertisement
 
         def on_detection(device: BLEDevice, adv_data: AdvertisementData):
+            self._is_heard = True
             self._devices.pop(device.address, None)  # re-added last: the dict stays oldest first
             self._devices[device.address] = device
             if len(self._devices) > 1024:  # phones rotate their address: drop the oldest
@@ -145,11 +179,18 @@ class LocalAdapter:
 
         # BlueZ refuses a passive scan without --experimental (Raspberry Pi OS's default): then it scans actively. With
         # it, a Pi 5 (BlueZ 5.82, no offload) passes adverts only through patterns on the flags (2026-10-14), as in HA.
+        # BlueZ filters on the controller where it can, else in software: either is tried, and a passive scan that hears
+        # no one falls back to active (`_note_deafness`). Who filters is only logged, it never holds the scan.
+        self._is_heard = False
         if self.is_passive and not self._is_passive_refused:
             bluez = {**self._options.get("bluez", {}), "or_patterns": _EVERY_ADVERTISER}
             try:  # macOS refuses a passive scan already when the scanner is made
                 self._scanner = BleakScanner(detection_callback=on_detection, scanning_mode="passive", bluez=bluez)
-                return await self._scanner.start()
+                await self._scanner.start()
+                self._passive_since = monotonic()
+                if sys.platform == "linux" and not self._filter_check:
+                    self._filter_check = asyncio.create_task(self._log_filtering())
+                return
             except Exception as e:
                 # BlueZ's advertisement monitor is missing (an old or non-experimental bluetoothd)
                 logger.warning(f"BLE {self.name} can't scan passively, scanning actively: {e}")
@@ -163,7 +204,30 @@ class LocalAdapter:
             self._is_scan_wanted = False
             scanner, self._scanner = self._scanner, None
             if scanner:
+                self._note_deafness()
                 await scanner.stop()
+
+    def _note_deafness(self):
+        """A passive scan ending that ran a while and heard no one: it scans actively from then on."""
+        since, self._passive_since = self._passive_since, None
+        if since is not None and not self._is_heard and monotonic() - since >= _PASSIVE_DEAF_SEC:
+            logger.warning(
+                f"BLE {self.name} heard no one scanning passively for {monotonic() - since:.0f} s, scanning actively"
+            )
+            self._is_passive_refused = True
+
+    async def _log_filtering(self):
+        adapter = self._options.get("bluez", {}).get("adapter") or "hci0"
+        try:
+            features = await asyncio.wait_for(_offload_features(adapter), 5)
+        except Exception as e:
+            return logger.debug(f"BLE {self.name}: who filters its passive scan is unknown: {e!r}")
+        if features:
+            logger.info(f"BLE {self.name} scans passively, filtered by the controller ({', '.join(features)})")
+        else:
+            logger.info(
+                f"BLE {self.name} scans passively, filtered by BlueZ in software: the controller has no offload"
+            )
 
     async def connect(self, address: str, on_disconnect: Callable[[], None]) -> BLEConnection:
         device = self._devices.get(address, address)
@@ -175,6 +239,7 @@ class LocalAdapter:
             scanner, self._scanner = self._scanner, None
         try:
             if scanner:
+                self._note_deafness()
                 await scanner.stop()
             await client.connect()
         finally:
