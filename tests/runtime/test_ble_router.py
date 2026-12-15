@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from typing import Any
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -546,7 +547,7 @@ async def test_a_passive_scan_refused_midway_leaves_no_monitor_and_scans_activel
     from majordom_integration_sdk.runtime.peripherals.providers.ble import bluez as module
     from majordom_integration_sdk.runtime.peripherals.providers.ble.bluez import LocalAdapter
 
-    Scanner = module.BleakScanner
+    Scanner: Any = module.BleakScanner  # the fixture's
 
     class Refusing(Scanner):
         async def start(self):
