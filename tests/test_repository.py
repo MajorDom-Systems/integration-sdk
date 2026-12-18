@@ -12,7 +12,7 @@ from majordom_integration_sdk.repository import (
     SqliteDeviceRepository,
 )
 from majordom_integration_sdk.schemas.base import Base
-from majordom_integration_sdk.schemas.device import Device, DeviceState
+from majordom_integration_sdk.schemas.device import Device, DeviceState, ProductIdentity
 from majordom_integration_sdk.schemas.parameter import ParameterVisibility
 
 
@@ -69,6 +69,15 @@ async def test_save_and_read_back(repository, device_state):
         assert state is not None and state.id == device_state.id
         assert got is not None and got.id == device_state.id
         assert [d.id for d in await repo.get_all()] == [device_state.id]
+
+
+async def test_product_identity_round_trips(repository, device_state):
+    device_state.product = ProductIdentity(namespace="zigbee", model="lumi.sensor_magnet.aq2", manufacturer="LUMI")
+    async with repository.session() as repo:
+        await repo.save(device_state)
+
+        got = await repo.get(physical_id=device_state.physical_id)
+        assert got is not None and got.product == device_state.product
 
 
 async def test_get_unknown_is_none(repository):
