@@ -44,10 +44,48 @@ class DeviceIdTakenError(Exception):
         super().__init__(f"Physical id {physical_id} is taken by {name!r} ({device_id}, {state})")
 
 
-class DeviceUnreachableError(Exception):
-    """``unpair`` could not reach the device to undo its pairing, e.g. it is off or out of range.
+class DeviceError(Exception):
+    """An expected failure of an operation on a device; its message is shown to the user.
 
-    The controller changes nothing else, the record and its ``integration_data`` included: the Hub answers with it
-    (``device_unreachable``), and the app offers to forget the device instead, which may then need a manual factory
-    reset to pair again.
+    Raise one of the families below, not this base, wrapping the library's error with ``from error`` at the integration
+    boundary: no answer from the device is `DeviceUnreachableError`, an answer with a failure status is
+    `CommandRejectedError`, and a command never sent is `InvalidCommandError` or `DeviceNotFoundError`. Anything else
+    is a bug and is left to propagate: the Hub logs it with its traceback. ``code`` is what the Hub and the app know the
+    family by.
     """
+
+    code: ClassVar[str] = "device_error"
+
+
+class DeviceUnreachableError(DeviceError, ConnectionError):
+    """The device did not answer: it is off, out of range or asleep, or the request timed out.
+
+    From ``unpair`` the controller changes nothing else, the record and its ``integration_data`` included: the app
+    offers to forget the device instead, which may then need a manual factory reset to pair again.
+    """
+
+    code: ClassVar[str] = "device_unreachable"
+
+
+class IntegrationUnavailableError(DeviceUnreachableError):
+    """The integration can't reach any device: its radio or server is down, or it isn't running."""
+
+    code: ClassVar[str] = "integration_unavailable"
+
+
+class DeviceNotFoundError(DeviceError, LookupError):
+    """The integration or the Hub doesn't know the device, e.g. it left the network or its pairing is gone."""
+
+    code: ClassVar[str] = "device_not_found"
+
+
+class InvalidCommandError(DeviceError, ValueError):
+    """The command can't be sent: the value is invalid, or the parameter is read-only or missing on the device."""
+
+    code: ClassVar[str] = "invalid_command"
+
+
+class CommandRejectedError(DeviceError):
+    """The device answered the command with a failure status; the message carries it."""
+
+    code: ClassVar[str] = "command_rejected"

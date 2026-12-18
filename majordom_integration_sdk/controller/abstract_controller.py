@@ -303,6 +303,11 @@ class AbstractController[
         """
         Sends a control command targeting a specific device parameter.
         Called by the Hub when the user or an automation changes a parameter value.
+
+        Raise a `DeviceError` family on an expected failure, wrapping the library's error with ``from error``:
+        `DeviceUnreachableError` when the device doesn't answer, `IntegrationUnavailableError` when the radio or server
+        is down, `DeviceNotFoundError` when the device is unknown, `InvalidCommandError` when the command can't be
+        built, `CommandRejectedError` when the device answers with a failure status. Let anything else propagate.
         """
 
     # helpers / services

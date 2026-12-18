@@ -21,7 +21,16 @@ The names an integration author reaches for most are re-exported here for conven
 from importlib.metadata import version
 
 from majordom_integration_sdk.controller import AbstractController, ControllerOutput, ErrorAction, IntegrationError
-from majordom_integration_sdk.errors import DeviceIdTakenError, DeviceUnreachableError, MissingCredentialsError
+from majordom_integration_sdk.errors import (
+    CommandRejectedError,
+    DeviceError,
+    DeviceIdTakenError,
+    DeviceNotFoundError,
+    DeviceUnreachableError,
+    IntegrationUnavailableError,
+    InvalidCommandError,
+    MissingCredentialsError,
+)
 from majordom_integration_sdk.imports import ImportMode, ImportOffer, ImportPart, ImportReport, ImportSource
 from majordom_integration_sdk.peripherals import (
     STABLE_RUN,
@@ -73,7 +82,12 @@ __all__ = [
     "DeviceParameterChange",
     "MissingCredentialsError",
     "DeviceIdTakenError",
+    "DeviceError",
     "DeviceUnreachableError",
+    "IntegrationUnavailableError",
+    "DeviceNotFoundError",
+    "InvalidCommandError",
+    "CommandRejectedError",
     "Need",
     "Endpoint",
     "Peripheral",
