@@ -35,7 +35,8 @@ class Discovery(Base):
     device_icon: str | None  # TODO: icon system
     last_error: str | None = None
     # device_model_id: UUID | None = None # is it still relevant?
-    # TODO: room hint?
+    # the name of the room the device says it is in (the user picks the room: match it to one, or offer to create it)
+    suggested_room: str | None = None
     # TODO: integration_data
 
     # TODO: handle devices with multiple transports or multiple integrations, show options, add priority, allow choosing
