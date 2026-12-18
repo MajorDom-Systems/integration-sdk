@@ -1,10 +1,19 @@
-"""MissingCredentialsError: what the Hub lacks to pair a device."""
+"""The errors an integration raises for the Hub to act on."""
 
 from uuid import UUID
 
 import pytest
 
-from majordom_integration_sdk import DeviceIdTakenError, MissingCredentialsError
+from majordom_integration_sdk import (
+    CommandRejectedError,
+    DeviceError,
+    DeviceIdTakenError,
+    DeviceNotFoundError,
+    DeviceUnreachableError,
+    IntegrationUnavailableError,
+    InvalidCommandError,
+    MissingCredentialsError,
+)
 
 
 def test_the_type_defaults_to_wifi():
@@ -38,3 +47,20 @@ def test_a_taken_device_id_carries_the_record_holding_it():
     error = DeviceIdTakenError(physical_id, device_id, "Lamp", is_paired=True)
     assert (error.physical_id, error.device_id, error.name, error.is_paired) == (physical_id, device_id, "Lamp", True)
     assert str(error) == f"Physical id {physical_id} is taken by 'Lamp' ({device_id}, paired)"
+
+
+@pytest.mark.parametrize(
+    ("error", "builtin", "code"),
+    [
+        (DeviceUnreachableError, ConnectionError, "device_unreachable"),
+        (IntegrationUnavailableError, DeviceUnreachableError, "integration_unavailable"),
+        (DeviceNotFoundError, LookupError, "device_not_found"),
+        (InvalidCommandError, ValueError, "invalid_command"),
+        (CommandRejectedError, DeviceError, "command_rejected"),
+    ],
+)
+def test_each_device_error_family_has_a_code_and_stays_a_builtin(error: type[DeviceError], builtin: type, code: str):
+    """The code is what the Hub and the app know the family by; the builtin base keeps existing handlers working."""
+    assert issubclass(error, DeviceError)
+    assert issubclass(error, builtin)
+    assert error.code == error("x").code == code
