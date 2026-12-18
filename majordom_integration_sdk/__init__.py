@@ -54,7 +54,7 @@ from majordom_integration_sdk.repository import (
 )
 from majordom_integration_sdk.schemas.command import DeviceCommand
 from majordom_integration_sdk.schemas.credentials import ProvidedCredentials, WifiCredentials
-from majordom_integration_sdk.schemas.device import Device, Discovery, Parameter
+from majordom_integration_sdk.schemas.device import Device, Discovery, Parameter, ProductIdentity
 from majordom_integration_sdk.schemas.event import DeviceParameterChange, Event
 
 __version__ = version("majordom-integration-sdk")
@@ -77,6 +77,7 @@ __all__ = [
     "Device",
     "Discovery",
     "Parameter",
+    "ProductIdentity",
     "ProvidedCredentials",
     "Event",
     "DeviceParameterChange",
