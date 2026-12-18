@@ -234,7 +234,8 @@ class AbstractController[
         The Hub builds ``draft`` (no record exists yet): the user's fields (name, room, icon, category, note), ``id``
         the Hub's own (read-only: never change it), ``physical_id`` the discovery's id as a placeholder, ``integration``
         this controller's key. When the user picked an existing record to pair onto, it carries that record's data,
-        its ``id``, ``physical_id`` and ``integration_data`` included: decide what in it is stale.
+        its ``id``, ``physical_id`` and ``integration_data`` included: decide what in it is stale. An ``icon`` or
+        ``category`` the user left empty may be filled in with what the device says about itself.
 
         Establish the device's identity and trust only: its ``physical_id`` (``device_uuid``, what you look the device
         up by from now on), ``integration_data`` (keys, addresses), ``available``, and return it. Leave ``parameters``
