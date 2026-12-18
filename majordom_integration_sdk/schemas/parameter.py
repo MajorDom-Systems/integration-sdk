@@ -46,11 +46,15 @@ class ParameterUnit(StrEnum):
     percentage = "percentage"
     # time
     second = "second"
+    millisecond = "millisecond"
+    hour = "hour"
     hertz = "hertz"
     # kinematic
     kilogram = "kilogram"
     arcdegree = "arcdegree"
     meters = "meters"
+    centimeters = "centimeters"
+    millimeters = "millimeters"
     mps = "mps"  # meters per second, speed
     mps2 = "mps2"  # meters per second squared, acceleration
     m3h = "m3h"  # cubic meters per hour, volumetric flow
@@ -72,10 +76,13 @@ class ParameterUnit(StrEnum):
     # rgb = "rgb" # hex str; UPD: homekit implements color as separate simple HSV parameters w/o adding complex data structs
     # air
     pascal = "pascal"
+    hectopascal = "hectopascal"  # atmospheric pressure
     ppm = "ppm"  # parts per million, air quality
+    ppb = "ppb"  # parts per billion, air quality (VOC)
     ugm3 = "ugm3"  # micrograms per cubic meter, particulate matter (PM2.5/PM10)
     # informatics
     bytes = "bytes"  # data size
+    decibel = "decibel"  # signal strength (RSSI), sound level
     bps = "bps"  # bytes per second, data rate
     json = "json"  # freeform json with code snippet display
     document = "document"  # upload/download files
@@ -89,8 +96,8 @@ class ParameterRole(StrEnum):
 
 class ParameterVisibility(StrEnum):
     user = "user"  # main, everyday interaction, device screen widgets (on/off, brightness, volume)
-    setting = "setting"  # user-configurable but behind am extra "settings"/"advanced" tap: configured once and rarely touched again; or diagnostic readings (RSSI, firmware version)
-    system = "system"  # hidden under-the-hood wirings; not visible to the user
+    setting = "setting"  # user-configurable but behind am extra "settings"/"advanced" tap: configured once and rarely touched again
+    system = "system"  # diagnostics and under-the-hood wirings, listed in the device's "Diagnostics" table rather than its main screen: readings (RSSI, firmware version, uptime, reset reason, voltages) and internals
 
 
 def next_main_parameter_value(
