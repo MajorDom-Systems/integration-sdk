@@ -82,7 +82,8 @@ class ParameterUnit(StrEnum):
     ugm3 = "ugm3"  # micrograms per cubic meter, particulate matter (PM2.5/PM10)
     # informatics
     bytes = "bytes"  # data size
-    decibel = "decibel"  # signal strength (RSSI), sound level
+    decibel = "decibel"  # relative level, sound
+    dbm = "dbm"  # absolute power, signal strength (RSSI)
     bps = "bps"  # bytes per second, data rate
     json = "json"  # freeform json with code snippet display
     document = "document"  # upload/download files
