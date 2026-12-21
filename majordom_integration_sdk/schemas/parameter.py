@@ -46,15 +46,11 @@ class ParameterUnit(StrEnum):
     percentage = "percentage"
     # time
     second = "second"
-    millisecond = "millisecond"
-    hour = "hour"
     hertz = "hertz"
     # kinematic
     kilogram = "kilogram"
     arcdegree = "arcdegree"
     meters = "meters"
-    centimeters = "centimeters"
-    millimeters = "millimeters"
     mps = "mps"  # meters per second, speed
     mps2 = "mps2"  # meters per second squared, acceleration
     m3h = "m3h"  # cubic meters per hour, volumetric flow
@@ -76,14 +72,10 @@ class ParameterUnit(StrEnum):
     # rgb = "rgb" # hex str; UPD: homekit implements color as separate simple HSV parameters w/o adding complex data structs
     # air
     pascal = "pascal"
-    hectopascal = "hectopascal"  # atmospheric pressure
     ppm = "ppm"  # parts per million, air quality
-    ppb = "ppb"  # parts per billion, air quality (VOC)
     ugm3 = "ugm3"  # micrograms per cubic meter, particulate matter (PM2.5/PM10)
     # informatics
     bytes = "bytes"  # data size
-    decibel = "decibel"  # relative level, sound
-    dbm = "dbm"  # absolute power, signal strength (RSSI)
     bps = "bps"  # bytes per second, data rate
     json = "json"  # freeform json with code snippet display
     document = "document"  # upload/download files
