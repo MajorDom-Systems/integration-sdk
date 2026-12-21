@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+from majordom_integration_sdk.schemas.device import Discovery
 from majordom_integration_sdk.schemas.parameter import (
     ParameterDataType,
     ParameterRole,
@@ -61,3 +62,20 @@ def test_a_parameter_compares_with_other_values_without_raising():
 
     assert parameter == parameter.model_copy(update={"value": 8})
     assert parameter != 7
+
+
+def test_a_discovery_suggests_rooms_and_older_ones_still_load():
+    discovery = Discovery(
+        id=uuid4(),
+        integration="test",
+        expected_credentials_options=[],
+        transport="tcp",
+        device_manufacturer=None,
+        device_name="Fireplace",
+        device_category="light",
+        device_icon="mdi:fireplace",
+        suggested_rooms=["Bathroom", "Kitchen"],
+    )
+    assert Discovery.model_validate_json(discovery.model_dump_json()) == discovery
+    older = discovery.model_dump(mode="json", exclude={"suggested_rooms"})
+    assert Discovery.model_validate(older).suggested_rooms == []
