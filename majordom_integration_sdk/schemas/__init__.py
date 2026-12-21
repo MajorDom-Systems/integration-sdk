@@ -29,6 +29,7 @@ from .parameter import (
     ParameterVisibility,
     ParameterVisibilityPatch,
 )
+from .schedule import LAST_DAY, Schedule, bit_set
 
 __all__ = [
     # base
@@ -64,4 +65,8 @@ __all__ = [
     "ParameterUnit",
     "ParameterVisibility",
     "ParameterVisibilityPatch",
+    # schedule
+    "LAST_DAY",
+    "Schedule",
+    "bit_set",
 ]
