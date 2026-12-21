@@ -18,6 +18,22 @@ from .parameter import Parameter, ParameterState
 
 # TODO: split the file
 
+# Product
+
+
+class ProductIdentity(Base):
+    """What the protocol says the device is. No protocol sends a picture: the Hub resolves one from these, the
+    ``image_url`` an integration knows first. Every field is optional; the ids are as the namespace writes them."""
+
+    namespace: str | None = None  # whose ids these are: zigbee, matter, zwave, homekit, esphome, …
+    vendor_id: str | None = None
+    product_id: str | None = None
+    model: str | None = None
+    manufacturer: str | None = None
+    product_url: str | None = None
+    image_url: str | None = None
+
+
 # Pairing
 
 
@@ -34,6 +50,7 @@ class Discovery(Base):
     device_category: str | None
     device_icon: str | None  # TODO: icon system
     last_error: str | None = None
+    product: ProductIdentity | None = None
     # device_model_id: UUID | None = None # is it still relevant?
     # The names of the rooms the device says it fits, most likely first, e.g. a leak sensor's ["Bathroom", "Kitchen"].
     # The user picks the room: the app presets the first and puts them first in the picker (match each to one of the
@@ -92,6 +109,7 @@ class DeviceInfo(DevicePatch):
     # Integrations set it when the protocol exposes one; the Hub never edits it. (User-editable
     # free text is `note`, on DevicePatch.)
     description: str | None = None
+    product: ProductIdentity | None = None
     main_parameter: UUID | None = None  # for the tap action on the room view, toggle in most cases
 
     last_seen: datetime | None = None

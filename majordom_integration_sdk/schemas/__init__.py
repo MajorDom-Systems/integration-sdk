@@ -18,6 +18,7 @@ from .device import (
     DevicePatch,
     DeviceState,
     Discovery,
+    ProductIdentity,
 )
 from .event import DeviceParameterChange, Event
 from .parameter import (
@@ -56,6 +57,7 @@ __all__ = [
     "DevicePatch",
     "DeviceState",
     "Discovery",
+    "ProductIdentity",
     # parameter
     "Parameter",
     "ParameterDataType",
