@@ -89,8 +89,8 @@ class ParameterRole(StrEnum):
 
 class ParameterVisibility(StrEnum):
     user = "user"  # main, everyday interaction, device screen widgets (on/off, brightness, volume)
-    setting = "setting"  # user-configurable but behind am extra "settings"/"advanced" tap: configured once and rarely touched again; or diagnostic readings (RSSI, firmware version)
-    system = "system"  # hidden under-the-hood wirings; not visible to the user
+    setting = "setting"  # user-configurable but behind am extra "settings"/"advanced" tap: configured once and rarely touched again
+    system = "system"  # diagnostics and under-the-hood wirings, listed in the device's "Diagnostics" table rather than its main screen: readings (RSSI, firmware version, uptime, reset reason, voltages) and internals
 
 
 def next_main_parameter_value(
