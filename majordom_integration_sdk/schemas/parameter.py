@@ -47,6 +47,14 @@ class ParameterUnit(StrEnum):
     percentage = "percentage"
     # time
     second = "second"
+    timestamp = "timestamp"  # a moment: Unix time in seconds (a one-off alarm)
+    # schedules: cron's fields, each the set of values it allows as bits (bit n = value n); see `Schedule`
+    minute_set = "minute_set"  # bit m = minute m (0-59)
+    hour_set = "hour_set"  # bit h = hour h (0-23)
+    day_set = "day_set"  # bit d-1 = day d of the month (1-31); bit 31 = the month's last day
+    month_set = "month_set"  # bit m-1 = month m (1 = January)
+    weekday_set = "weekday_set"  # bit d = weekday d (0 = Monday)
+    schedule = "schedule"  # a struct of the sets above, each optional, plus an optional `second` duration
     hertz = "hertz"
     # kinematic
     kilogram = "kilogram"
