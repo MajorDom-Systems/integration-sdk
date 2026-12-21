@@ -64,7 +64,7 @@ def test_a_parameter_compares_with_other_values_without_raising():
     assert parameter != 7
 
 
-def test_a_discovery_suggests_a_room_and_older_ones_still_load():
+def test_a_discovery_suggests_rooms_and_older_ones_still_load():
     discovery = Discovery(
         id=uuid4(),
         integration="test",
@@ -74,8 +74,8 @@ def test_a_discovery_suggests_a_room_and_older_ones_still_load():
         device_name="Fireplace",
         device_category="light",
         device_icon="mdi:fireplace",
-        suggested_room="Living room",
+        suggested_rooms=["Bathroom", "Kitchen"],
     )
     assert Discovery.model_validate_json(discovery.model_dump_json()) == discovery
-    older = discovery.model_dump(mode="json", exclude={"suggested_room"})
-    assert Discovery.model_validate(older).suggested_room is None
+    older = discovery.model_dump(mode="json", exclude={"suggested_rooms"})
+    assert Discovery.model_validate(older).suggested_rooms == []

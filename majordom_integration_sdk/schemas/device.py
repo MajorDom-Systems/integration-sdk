@@ -35,8 +35,10 @@ class Discovery(Base):
     device_icon: str | None  # TODO: icon system
     last_error: str | None = None
     # device_model_id: UUID | None = None # is it still relevant?
-    # the name of the room the device says it is in (the user picks the room: match it to one, or offer to create it)
-    suggested_room: str | None = None
+    # The names of the rooms the device says it fits, most likely first, e.g. a leak sensor's ["Bathroom", "Kitchen"].
+    # The user picks the room: the app presets the first and puts them first in the picker (match each to one of the
+    # home's rooms, or offer to create it)
+    suggested_rooms: list[str] = []
     # TODO: integration_data
 
     # TODO: handle devices with multiple transports or multiple integrations, show options, add priority, allow choosing
