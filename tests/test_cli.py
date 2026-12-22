@@ -5,6 +5,7 @@ wiring on top is a thin layer over these same calls."""
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -154,6 +155,18 @@ async def test_pair_list_control_unpair_flow(session_and_controller):
 async def test_pair_unknown_discovery_returns_none(session_and_controller):
     session, _ = session_and_controller
     assert await session.pair(uuid4()) is None
+
+
+async def test_a_pairing_window_opens_and_closes(session_and_controller):
+    session, controller = session_and_controller
+    controller.start_pairing_window = AsyncMock()
+    controller.stop_pairing_window = AsyncMock()
+
+    await session.pair_window(30)
+    await session.stop_pair_window()
+
+    controller.start_pairing_window.assert_awaited_once_with(30)
+    controller.stop_pairing_window.assert_awaited_once_with()
 
 
 async def test_actions_on_missing_device(session_and_controller):
