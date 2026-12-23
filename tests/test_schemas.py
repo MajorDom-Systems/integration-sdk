@@ -2,7 +2,11 @@
 
 from uuid import uuid4
 
-from majordom_integration_sdk.schemas.device import Discovery
+import pytest
+from factories import make_device_state
+
+from majordom_integration_sdk.schemas import DeviceCategory
+from majordom_integration_sdk.schemas.device import DevicePatch, DeviceState, Discovery
 from majordom_integration_sdk.schemas.parameter import (
     ParameterDataType,
     ParameterRole,
@@ -79,3 +83,62 @@ def test_a_discovery_suggests_rooms_and_older_ones_still_load():
     assert Discovery.model_validate_json(discovery.model_dump_json()) == discovery
     older = discovery.model_dump(mode="json", exclude={"suggested_rooms"})
     assert Discovery.model_validate(older).suggested_rooms == []
+
+
+def test_the_device_categories():
+    assert [category.value for category in DeviceCategory] == [
+        "light",
+        "climate",
+        "multimedia",
+        "security",
+        "sensors",
+        "fire_protection",
+        "leak_protection",
+        "other",
+    ]
+
+
+@pytest.mark.parametrize("category", [*DeviceCategory, None])
+def test_a_category_is_a_plain_string_in_json(category: DeviceCategory | None):
+    state = make_device_state()
+    state.category = category
+    assert state.model_dump(mode="json")["category"] == (category.value if category else None)
+    assert DeviceState.model_validate_json(state.model_dump_json()).category is category
+
+
+@pytest.mark.parametrize("stored", ["10", 10, "257", "Door Lock", "", "None"])
+def test_a_category_stored_before_the_enum_reads_as_unknown(stored: str | int):
+    record = make_device_state().model_dump(mode="json") | {"category": stored}
+    assert DeviceState.model_validate(record).category is None
+    patch = {"name": "Lock", "room_id": str(uuid4()), "category": stored}
+    assert DevicePatch.model_validate(patch).category is None
+
+
+@pytest.mark.parametrize("sent", ["10", 10, "Lightbulb"])
+def test_a_discovery_of_an_older_integration_has_no_category(sent: str | int):
+    discovery = {
+        "id": uuid4(),
+        "integration": "test",
+        "expected_credentials_options": [],
+        "transport": "tcp",
+        "device_manufacturer": None,
+        "device_name": "Lock",
+        "device_category": sent,
+        "device_icon": None,
+    }
+    assert Discovery.model_validate(discovery).device_category is None
+
+
+@pytest.mark.parametrize(
+    "found, main",
+    [
+        ([], None),
+        (["other"], "other"),
+        (["other", "climate", "sensors"], "climate"),
+        (["sensors", "climate"], "sensors"),
+        (["light", "leak_protection", "fire_protection"], "fire_protection"),
+        (["light", "fire_protection", "security"], "security"),
+    ],
+)
+def test_the_main_category_of_a_device_that_fits_several(found: list[str], main: str | None):
+    assert DeviceCategory.main_of(DeviceCategory(category) for category in found) == main
