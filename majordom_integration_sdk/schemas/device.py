@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from types import NoneType
 from typing import Annotated, Any, get_args
@@ -30,6 +31,14 @@ class DeviceCategory(StrEnum):
     fire_protection = "fire_protection"
     leak_protection = "leak_protection"
     other = "other"  # a known type that fits none of these; an unknown one is None
+
+    @classmethod
+    def main_of(cls, found: Iterable[DeviceCategory]) -> DeviceCategory | None:
+        """The one category of a device that fits several, its main function's first: what protects people wins, then
+        the first that says more than ``other``."""
+        found = list(found)
+        ranked = [cls.security, cls.fire_protection, cls.leak_protection, *(c for c in found if c != cls.other), *found]
+        return next((category for category in ranked if category in found), None)
 
 
 def _known_category(value: Any) -> Any:

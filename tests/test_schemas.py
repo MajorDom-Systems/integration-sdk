@@ -127,3 +127,18 @@ def test_a_discovery_of_an_older_integration_has_no_category(sent: str | int):
         "device_icon": None,
     }
     assert Discovery.model_validate(discovery).device_category is None
+
+
+@pytest.mark.parametrize(
+    "found, main",
+    [
+        ([], None),
+        (["other"], "other"),
+        (["other", "climate", "sensors"], "climate"),
+        (["sensors", "climate"], "sensors"),
+        (["light", "leak_protection", "fire_protection"], "fire_protection"),
+        (["light", "fire_protection", "security"], "security"),
+    ],
+)
+def test_the_main_category_of_a_device_that_fits_several(found: list[str], main: str | None):
+    assert DeviceCategory.main_of(DeviceCategory(category) for category in found) == main
