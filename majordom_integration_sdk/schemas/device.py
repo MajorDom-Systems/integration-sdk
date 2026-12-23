@@ -30,7 +30,7 @@ class DeviceCategory(StrEnum):
     sensors = "sensors"
     fire_protection = "fire_protection"
     leak_protection = "leak_protection"
-    other = "other"  # a known type that fits none of these; an unknown one is None
+    other = "other"  # a known type that fits none of these. None is unknown, also of a relay: what does it drive?
 
     @classmethod
     def main_of(cls, found: Iterable[DeviceCategory]) -> DeviceCategory | None:
