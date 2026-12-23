@@ -9,3 +9,6 @@ class SettingsExtraField(StrEnum):
 
     read_only = "readOnly"  # the peripheral fills it in itself; never the user, never kept
     write_only = "writeOnly"  # the user sets it, nothing reads it back: a secret
+    # on a read-only list, the name of the list its entries can be added to, with one tap in the app: chats that asked
+    # to be allowed. Every field of an entry is one of the other list's
+    adds_to = "addsTo"
