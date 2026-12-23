@@ -11,19 +11,21 @@ from majordom_integration_sdk.peripherals import Peripheral
 from majordom_integration_sdk.schemas.device import Discovery
 from majordom_integration_sdk.schemas.event import Event
 from majordom_integration_sdk.schemas.notification import Notification
+from majordom_integration_sdk.service import ButtonPress, ChatCommand, Messenger, MessengerOutput, ServiceIntegration
 
 if TYPE_CHECKING:
     from majordom_integration_sdk.controller.output import AnyController
     from majordom_integration_sdk.runtime.runtime import Runtime
 
 
-class HostOutput(ControllerOutput):
+class HostOutput(ControllerOutput, MessengerOutput):
     """What every peripheral of a runtime tells, as its ``output``: its lifecycle goes to the runtime, a controller's
-    reports to ``controller_output`` (the Hub). A controller that can't go on (an error not ``is_still_running``)
-    fails in the runtime too, and one that changed what it provides has the runtime read it again."""
+    reports to ``controller_output`` and a service's to ``service_output`` (both the Hub). One that can't go on (an
+    error not ``is_still_running``) fails in the runtime too, and a controller that changed what it provides has the
+    runtime read it again."""
 
-    def __init__(self, runtime: Runtime, controller_output: ControllerOutput):
-        self.runtime, self.controller_output = runtime, controller_output
+    def __init__(self, runtime: Runtime, controller_output: ControllerOutput, service_output: MessengerOutput):
+        self.runtime, self.controller_output, self.service_output = runtime, controller_output, service_output
 
     # PeripheralOutput
 
@@ -38,6 +40,22 @@ class HostOutput(ControllerOutput):
 
     async def peripheral_did_fail(self, peripheral: Peripheral, reason: str):
         await self.runtime.peripheral_did_fail(peripheral, reason)
+
+    # MessengerOutput
+
+    async def service_did_encounter_error(self, service: ServiceIntegration, error: IntegrationError):
+        await self.service_output.service_did_encounter_error(service, error)
+        if not error.is_still_running:
+            await self.runtime.peripheral_did_fail(service, error.message)
+
+    async def service_did_resolve_error(self, service: ServiceIntegration, error_id: str):
+        await self.service_output.service_did_resolve_error(service, error_id)
+
+    async def messenger_did_press_button(self, messenger: Messenger, press: ButtonPress):
+        await self.service_output.messenger_did_press_button(messenger, press)
+
+    async def messenger_did_receive_command(self, messenger: Messenger, command: ChatCommand):
+        await self.service_output.messenger_did_receive_command(messenger, command)
 
     # ControllerOutput
 

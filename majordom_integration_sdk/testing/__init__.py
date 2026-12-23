@@ -9,6 +9,8 @@ instead of reinventing them, so every integration is exercised through the same 
   and the peripherals it brings along) is set per test, its starts can fail, its hooks answer as told.
 - :class:`RecordingPeripheralOutput` — what any other peripheral tells the runtime, as its ``output``;
   :class:`RecordingRuntimeOutput` — what the runtime reports to the Hub.
+- :class:`RecordingServiceOutput` — what a `ServiceIntegration` or a `Messenger` tells the Hub, as its ``output``;
+  :class:`FakeMessenger` — a messenger without a network, which keeps what it is given to send.
 - :class:`FakeCompose` — the container host without Docker, for the services an integration provides.
 - Offline doubles of every capability (no radios/sockets touched): :class:`FakeBLESource` for the
   Bluetooth router to hear through (``router.add_source(source)``), :class:`FakeBLERouter`,
@@ -44,6 +46,16 @@ from majordom_integration_sdk.schemas.credentials import WifiCredentials
 from majordom_integration_sdk.schemas.device import DeviceState, Discovery
 from majordom_integration_sdk.schemas.event import Event
 from majordom_integration_sdk.schemas.notification import Notification
+from majordom_integration_sdk.service import (
+    ButtonPress,
+    Chat,
+    ChatCommand,
+    Message,
+    MessageError,
+    Messenger,
+    SentMessage,
+    ServiceIntegration,
+)
 
 if TYPE_CHECKING:
     from majordom_integration_sdk.controller.output import AnyController as _Controller
@@ -183,6 +195,61 @@ class RecordingPeripheralOutput:
 
     async def peripheral_did_fail(self, peripheral: Peripheral, reason: str):
         self.failed.append((peripheral, reason))
+
+
+class RecordingServiceOutput(RecordingPeripheralOutput):
+    """Captures what a service or a messenger tells: set it as its ``output``, or as a runtime's ``service_output``."""
+
+    def __init__(self):
+        super().__init__()
+        self.errors: dict[str, IntegrationError] = {}  # the active ones, by id
+        self.presses: list[ButtonPress] = []
+        self.commands: list[ChatCommand] = []
+
+    async def service_did_encounter_error(self, service: ServiceIntegration, error: IntegrationError):
+        self.errors[error.id] = error
+
+    async def service_did_resolve_error(self, service: ServiceIntegration, error_id: str):
+        self.errors.pop(error_id, None)
+
+    async def messenger_did_press_button(self, messenger: Messenger, press: ButtonPress):
+        self.presses.append(press)
+
+    async def messenger_did_receive_command(self, messenger: Messenger, command: ChatCommand):
+        self.commands.append(command)
+
+
+class FakeMessenger(Messenger):
+    """A messenger without a network: ``sent`` and ``updated`` are what it was given, in order. ``failure`` makes it
+    refuse to deliver."""
+
+    def __init__(self, name: str = "fake-messenger", chats: Sequence[Chat] = ()):
+        self.name, self.allowed = name, list(chats)
+        self.failure: str | None = None
+        self.sent: list[tuple[SentMessage, Message, SentMessage | None]] = []  # the last one: what it replies to
+        self.updated: list[tuple[SentMessage, Message]] = []
+        self.cleared: list[SentMessage] = []  # their buttons were taken off
+
+    @property
+    def chats(self) -> Sequence[Chat]:
+        return self.allowed
+
+    async def send(self, message: Message, chat: str, *, reply_to: SentMessage | None = None) -> SentMessage:
+        if self.failure is not None:
+            raise MessageError(self.failure)
+        sent = SentMessage(chat=chat, id=str(len(self.sent) + 1), has_picture=message.picture is not None)
+        self.sent.append((sent, message, reply_to))
+        return sent
+
+    async def update(self, sent: SentMessage, message: Message):
+        if self.failure is not None:
+            raise MessageError(self.failure)
+        self.updated.append((sent, message))
+
+    async def remove_buttons(self, sent: SentMessage):
+        if self.failure is not None:
+            raise MessageError(self.failure)
+        self.cleared.append(sent)
 
 
 class RecordingRuntimeOutput:
@@ -366,6 +433,8 @@ __all__ = [
     "FakePeripheral",
     "RecordingPeripheralOutput",
     "RecordingRuntimeOutput",
+    "RecordingServiceOutput",
+    "FakeMessenger",
     "FakeBLESource",
     "FakeBLERouter",
     "FakeZeroconf",

@@ -4,6 +4,7 @@ Public submodules:
 
 - ``majordom_integration_sdk.schemas``       — the wire protocol (pydantic models shared with the Hub)
 - ``majordom_integration_sdk.controller``    — ``AbstractController`` + its ``ControllerOutput``
+- ``majordom_integration_sdk.service``       — ``ServiceIntegration`` + ``Messenger``: integrations without devices
 - ``majordom_integration_sdk.platform``      — ``Platform``: the host every peripheral runs on, as ``self.platform``
 - ``majordom_integration_sdk.peripherals``   — ``Peripheral``, ``Need``/``Endpoint``, ``Service``: what runs around it
 - ``majordom_integration_sdk.capabilities``  — the contracts of in-process peripherals: BLE router, DNS-SD, SSDP
@@ -56,11 +57,14 @@ from majordom_integration_sdk.schemas.command import DeviceCommand
 from majordom_integration_sdk.schemas.credentials import ProvidedCredentials, WifiCredentials
 from majordom_integration_sdk.schemas.device import Device, Discovery, Parameter, ProductIdentity
 from majordom_integration_sdk.schemas.event import DeviceParameterChange, Event
+from majordom_integration_sdk.service import Messenger, ServiceIntegration
 
 __version__ = version("majordom-integration-sdk")
 
 __all__ = [
     "AbstractController",
+    "ServiceIntegration",
+    "Messenger",
     "ControllerOutput",
     "ErrorAction",
     "IntegrationError",

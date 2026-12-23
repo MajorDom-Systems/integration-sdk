@@ -32,6 +32,7 @@ from majordom_integration_sdk.peripherals import (
 )
 from majordom_integration_sdk.platform import Platform
 from majordom_integration_sdk.runtime.output import HostOutput
+from majordom_integration_sdk.service.messenger import LoggingMessengerOutput, MessengerOutput
 
 log = logging.getLogger(__name__)
 
@@ -159,9 +160,9 @@ class Runtime:
     then the hardware, the defaults and the integrations. ``platform`` is the host every peripheral runs on, its
     ``self.platform``: the facts peripherals read and containers render, a documents folder per peripheral and the
     device repository; `update_platform` replaces it. ``controller_output`` (the Hub's) hears what controllers report
-    through their ``output``, logged by default. ``output`` hears every change of status, what is learned and what is
-    gone; ``disabled`` keeps what the user disabled (in memory by default). Its own state, the settings, goes to
-    ``data``.
+    through their ``output``, ``service_output`` what services do, both logged by default. ``output`` hears every
+    change of status, what is learned and what is gone; ``disabled`` keeps what the user disabled (in memory by
+    default). Its own state, the settings, goes to ``data``.
 
     A peripheral that isn't disabled or failed runs while something that runs binds it if it ``is_on_demand``, while
     what brought it along runs, and once every required need is bound to a provider that runs. Only a waiting one
@@ -180,6 +181,7 @@ class Runtime:
         *,
         platform: Platform,
         controller_output: ControllerOutput | None = None,
+        service_output: MessengerOutput | None = None,
         output: RuntimeOutput | None = None,
         disabled: DisabledStore | None = None,
         retry_delays: Sequence[float] | None = None,
@@ -187,7 +189,9 @@ class Runtime:
         self.data, self.given, self.output = data, list(peripherals), output
         self._retry_delays = retry_delays  # None: RETRY_DELAYS, read when it fails (a test may patch it)
         self.platform = platform
-        self._shared_output = HostOutput(self, controller_output or LoggingControllerOutput())
+        self._shared_output = HostOutput(
+            self, controller_output or LoggingControllerOutput(), service_output or LoggingMessengerOutput()
+        )
         self.disabled = disabled or MemoryDisabledStore()
         self.state: dict[str, Any] = {"settings": {}}
         saved = read_json(data / "state.json")
