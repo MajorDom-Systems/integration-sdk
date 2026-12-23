@@ -11,6 +11,7 @@ from .command import DeviceCommand
 from .credentials import CredentialsOption, CredentialsType, CredentialsValue, ProvidedCredentials, WifiCredentials
 from .device import (
     Device,
+    DeviceCategory,
     DeviceCreate,
     DeviceDataModel,
     DeviceInfo,
@@ -51,6 +52,7 @@ __all__ = [
     "WifiCredentials",
     # device
     "Device",
+    "DeviceCategory",
     "DeviceCreate",
     "DeviceDataModel",
     "DeviceInfo",

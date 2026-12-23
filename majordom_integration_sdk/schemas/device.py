@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from types import NoneType
-from typing import Any, get_args
+from typing import Annotated, Any, get_args
 from uuid import UUID
 
-from pydantic import Field, SerializeAsAny, field_validator
+from pydantic import BeforeValidator, Field, SerializeAsAny, field_validator
 
-from .base import Base, NonEmptyStr
+from .base import Base, NonEmptyStr, StrEnum
 from .credentials import (  # noqa: F401  (they lived here)
     CredentialsOption,
     CredentialsType,
@@ -17,6 +17,27 @@ from .credentials import (  # noqa: F401  (they lived here)
 from .parameter import Parameter, ParameterState
 
 # TODO: split the file
+
+# Category
+
+
+class DeviceCategory(StrEnum):
+    light = "light"
+    climate = "climate"
+    multimedia = "multimedia"
+    security = "security"  # locks, doors, windows, alarms, cameras: the app asks before it switches one
+    sensors = "sensors"
+    fire_protection = "fire_protection"
+    leak_protection = "leak_protection"
+    other = "other"  # a known type that fits none of these; an unknown one is None
+
+
+def _known_category(value: Any) -> Any:
+    # stored records and older integrations hold free text and protocol numbers: "Door Lock", "10"
+    return value if value in DeviceCategory else None
+
+
+_Category = Annotated[DeviceCategory | None, BeforeValidator(_known_category)]
 
 # Product
 
@@ -47,7 +68,7 @@ class Discovery(Base):
     transport: NonEmptyStr
     device_manufacturer: str | None
     device_name: NonEmptyStr
-    device_category: str | None
+    device_category: _Category
     device_icon: str | None  # TODO: icon system
     last_error: str | None = None
     product: ProductIdentity | None = None
@@ -81,7 +102,7 @@ class DevicePatch(Base):
     name: str
     note: str = ""
     icon: str | None = None
-    category: str | None = None
+    category: _Category = None
     room_id: UUID
     main_parameter: UUID | None = None
 
