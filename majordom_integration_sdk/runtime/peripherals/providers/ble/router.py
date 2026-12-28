@@ -272,6 +272,11 @@ class BLEService(Peripheral):
         await self._rescan()
         self._spawn(self._rescan(after=duration))
 
+    async def scan_passively(self):
+        """Ends the active scan early (a pairing window closed)."""
+        self._active_until = monotonic()
+        await self._rescan()
+
     def devices(self) -> list[BLEDiscoveryInfo]:
         """Every device heard recently, as the source hearing it best sees it."""
         return [tracked.info for tracked in self._tracked.values()]

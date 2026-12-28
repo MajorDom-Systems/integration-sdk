@@ -223,6 +223,14 @@ class AbstractController[
         """
         pass
 
+    async def stop_pairing_window(self):  # noqa: B027  (optional no-op hook, not abstract)
+        """
+        Closes the window ``start_pairing_window`` opened before its duration ends (the user stopped the search). Safe to call when none is open, or while a device is being included: leave that device to finish or fail, as when the window times out.
+
+        The Hub tells the user a window can be closed early only when this is overridden, and opened at all only when ``start_pairing_window`` is: override both, or neither.
+        """
+        pass
+
     @abstractmethod
     async def pair_device(
         self, discovery: Discovery, draft: TDeviceState, credentials: ProvidedCredentials | None

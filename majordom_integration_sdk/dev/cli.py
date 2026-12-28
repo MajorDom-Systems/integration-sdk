@@ -152,6 +152,9 @@ class _CliSession:
     async def pair_window(self, seconds: int):
         await self._controller.start_pairing_window(seconds)
 
+    async def stop_pair_window(self):
+        await self._controller.stop_pairing_window()
+
     async def list_devices(self):
         async with self._controller.platform.device_repository(self._controller) as repo:
             return await repo.get_all()
@@ -399,6 +402,12 @@ async def run_cli(
         that discover continuously)."""
         call(session.pair_window(seconds))
         _print(f"Pairing window open for {seconds}s")
+
+    @app.command()
+    def stop_pair_window():
+        """Close the pairing/join window early (a no-op for integrations that can't)."""
+        call(session.stop_pair_window())
+        _print("Pairing window closed")
 
     @app.command()
     def devices():

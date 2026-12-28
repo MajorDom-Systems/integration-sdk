@@ -181,6 +181,12 @@ async def test_the_pairing_window_opens_without_credentials():
     await controller.start_pairing_window(5)
 
 
+async def test_the_pairing_window_closes_as_a_no_op_by_default():
+    # the Hub tells a closable window by the override: the default must be safe to call anyway
+    controller = _MinimalController(build_test_platform())
+    await controller.stop_pairing_window()
+
+
 async def test_changed_settings_restart_it_unless_handled_and_the_platform_facts_dont():
     controller = _MinimalController(build_test_platform())
     assert await controller.settings_did_change(NoSettings()) is False

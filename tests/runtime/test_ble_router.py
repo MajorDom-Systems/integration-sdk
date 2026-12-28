@@ -713,6 +713,17 @@ async def test_a_pairing_window_switches_every_source_that_can_to_active_scannin
     await ble.stop()
 
 
+async def test_a_pairing_window_closed_early_scans_passively_again():
+    radio = ScanModeFakeBLESource("hci0")
+    ble = BLEService(sources=[radio])
+    await ble.start()
+    await ble.scan_actively(60)
+
+    await ble.scan_passively()
+    assert radio.modes == [False, True, False]
+    await ble.stop()
+
+
 async def test_a_proxy_without_a_free_connection_slot_is_tried_last():
     full = FakeBLESource("full", connection=Mock(spec=BLEConnection), free_slots=0)
     free = FakeBLESource("free", connection=Mock(spec=BLEConnection), free_slots=2)
