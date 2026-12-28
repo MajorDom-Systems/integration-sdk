@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,7 @@ def sticks(monkeypatch) -> dict[str, str]:
     monkeypatch.setattr(usb, "_nodes", lambda paths: dict(paths))
     monkeypatch.setattr(usb.os.path, "realpath", lambda path: path)
     monkeypatch.setattr(usb, "_usb_id", lambda path: ("1a86", "7523") if "arduino" in path else ("10c4", "ea60"))
+    monkeypatch.setattr(usb, "_usb_device", lambda path: None)
     monkeypatch.setattr(usb, "POLL", 0.01)
     return plugged
 
@@ -592,3 +594,90 @@ async def test_silabs_probes_cpc_first_and_once_more_after_a_failed_probe(monkey
     assert len(calls) == 2
     methods = calls[0][calls[0].index("--probe-methods") + 1].split(",")
     assert methods[0].startswith("cpc:")
+
+
+SERIAL = "0123456789abcdef0123456789abcdef"
+REALPATH, USB_DEVICE = os.path.realpath, usb._usb_device
+
+
+@pytest.fixture
+def usb_devices(tmp_path, monkeypatch, sticks):
+    """Plugs in sticks with what their USB devices say of themselves in sysfs: ``usb_devices("ttyUSB0", name, ...)``."""
+    nodes: dict[str, str] = {}
+    monkeypatch.setattr(usb, "TTYS", tmp_path / "tty")
+    monkeypatch.setattr(usb, "_usb_device", USB_DEVICE)
+    monkeypatch.setattr(usb.os.path, "realpath", lambda path, **options: nodes.get(path) or REALPATH(path, **options))
+    monkeypatch.setattr(usb, "_nodes", lambda paths: {name: nodes[path] for name, path in paths.items()})
+
+    def plug_in(tty: str, name: str, **details: str):
+        device = tmp_path / "devices" / tty
+        (device / "interface").mkdir(parents=True)
+        for file, text in {"idVendor": "10c4", **details}.items():
+            (device / file).write_text(f"{text}\n")
+        (tmp_path / "tty" / tty).mkdir(parents=True)
+        (tmp_path / "tty" / tty / "device").symlink_to(device / "interface")
+        plug(sticks, name)
+        nodes[f"/dev/serial/by-id/{name}"] = f"/dev/{tty}"
+
+    return plug_in
+
+
+def details(radio: Radio) -> tuple[str, str | None, str | None, str]:
+    return radio.display_name, radio.manufacturer, radio.serial_number, radio.node
+
+
+@pytest.mark.parametrize("tty, end", [("ttyUSB0", "-if00-port0"), ("ttyACM0", "-if00")])
+async def test_a_stick_is_named_as_it_names_itself(tmp_path, usb_devices, tty, end):
+    name = f"usb-Nabu_Casa_SkyConnect_v1.0_{SERIAL}{end}"
+    usb_devices(tty, name, product="SkyConnect v1.0", manufacturer="Nabu Casa", serial=SERIAL)
+    scanner = UsbScanner([Driver()])
+    await run(tmp_path, scanner)
+
+    [radio] = scanner.radios
+    assert details(radio) == ("SkyConnect v1.0", "Nabu Casa", SERIAL, f"/dev/{tty}")
+    assert (radio.key, radio.path) == (f"usb/{name}", f"/dev/serial/by-id/{name}")  # what it is kept by stays
+
+
+async def test_a_stick_without_a_serial_number_has_none(tmp_path, usb_devices):
+    usb_devices("ttyUSB0", "usb-1a86_USB_Serial-if00-port0", product="USB Serial", manufacturer="1a86")
+    scanner = UsbScanner([Driver()])
+    await run(tmp_path, scanner)
+
+    assert details(scanner.radios[0]) == ("USB Serial", "1a86", None, "/dev/ttyUSB0")
+
+
+@pytest.mark.parametrize(
+    "name, product, serial",
+    [
+        (f"usb-Nabu_Casa_SkyConnect_v1.0_{SERIAL}-if00-port0", "Nabu Casa SkyConnect v1.0", SERIAL),
+        ("usb-Espressif_USB_JTAG_7C:4F:AD:D1:7B:00-if00", "Espressif USB JTAG", "7C:4F:AD:D1:7B:00"),
+        ("usb-1a86_USB_Serial-if00-port0", "1a86 USB Serial", None),
+        ("mg26", "mg26", None),  # soldered: as its board names it
+    ],
+)
+def test_without_usb_details_a_radio_goes_by_its_name_cleaned_up(tmp_path, monkeypatch, name, product, serial):
+    monkeypatch.setattr(usb, "TTYS", tmp_path)
+
+    assert details(Radio(name, "/dev/x", lambda: [])) == (product, None, serial, "/dev/x")
+
+
+@pytest.mark.parametrize(
+    "serials, pieces",
+    [
+        (["aaaa0001", "bbbb0002"], ["0001", "0002"]),
+        ([SERIAL, "fedcba98765432100123456789abcdef"], ["0123", "fedc"]),  # they end the same, as SkyConnects' do
+        (["aaaa10001", "aaaa20001"], ["aaaa10001", "aaaa20001"]),
+    ],
+)
+async def test_sticks_of_one_name_are_told_apart_while_both_are_plugged_in(
+    tmp_path, usb_devices, sticks, serials, pieces
+):
+    for i, serial in enumerate(serials):
+        usb_devices(f"ttyUSB{i}", f"usb-Sky_{serial}-if00-port0", product="SkyConnect v1.0", serial=serial)
+    scanner = UsbScanner([Driver()])
+    runtime = await run(tmp_path, scanner)
+
+    assert [r.display_name for r in scanner.radios] == [f"SkyConnect v1.0 ({piece})" for piece in pieces]
+    sticks.popitem()
+    await until(runtime, lambda: len(scanner.radios) == 1)
+    assert scanner.radios[0].display_name == "SkyConnect v1.0"
