@@ -60,7 +60,7 @@ class EchoController(AbstractController[Device, Parameter, "EchoController.Setti
     async def unpair(self, device):
         pass
 
-    async def identify(self, device):
+    async def identify(self, device, seconds: int = 5):
         pass
 
     async def fetch(self, device):

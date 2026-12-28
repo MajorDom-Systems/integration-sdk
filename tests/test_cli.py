@@ -83,7 +83,7 @@ class FakeController(AbstractController):
     async def unpair(self, device: Device):
         self.unpaired.append(device.physical_id)
 
-    async def identify(self, device: Device):
+    async def identify(self, device: Device, seconds: int = 5):
         self.identified.append(device.physical_id)
 
     async def fetch(self, device: Device) -> DeviceState:

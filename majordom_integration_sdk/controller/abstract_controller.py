@@ -286,10 +286,11 @@ class AbstractController[
         """
 
     @abstractmethod
-    async def identify(self, device: TDevice):
+    async def identify(self, device: TDevice, seconds: int = 5):
         """
         Asks the device to produce an identifying signal (e.g. blink a light, play a sound).
         Called when the user triggers identification from the UI.
+        For ``seconds``, where the protocol can say how long; the others ignore it.
         """
 
     @abstractmethod
