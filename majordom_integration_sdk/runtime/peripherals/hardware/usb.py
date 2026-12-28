@@ -8,6 +8,7 @@ import errno
 import fcntl
 import logging
 import os
+import re
 import tempfile
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from glob import glob
@@ -34,6 +35,9 @@ log = logging.getLogger(__name__)
 PROBE_TIMEOUT = 60  # per driver: one that hangs (bellows resetting a busy port) is given up
 POLL = 2  # seconds between looks at the sticks plugged in
 FIRMWARE_CACHE = Path(tempfile.gettempdir()) / "majordom-firmware"  # downloads are checked against their checksum
+TTYS = Path("/sys/class/tty")
+#: ``usb-<vendor>_<product>[_<serial>]-if<interface>[-port<port>]``: only a long hexadecimal end is surely a serial
+BY_ID = re.compile(r"usb-(?P<product>.+?)(?:_(?P<serial>[0-9A-Fa-f:]{8,}))?-if[0-9A-Fa-f]+(?:-port\d+)?")
 UNSEEN = "another program"  # one that locked a port: whether it let go shows only by opening it
 
 
@@ -64,6 +68,7 @@ class Radio(Peripheral["Radio.Settings"]):
         self.name, self.path, self.drivers, self.scanner = name, path, drivers, scanner
         self.driver, self.firmware, self.params = driver, firmware, params or {}
         self._given = driver, firmware  # what the board says a soldered one runs: kept if, forgotten, no driver tells
+        self.product, self.manufacturer, self.serial_number = _usb_details(name, path)  # as the stick itself says
         self.found: dict[str, Any] = {}  # the serial settings its driver found it at, under the board's ``params``
         self.node = os.path.realpath(path)  # a container keeps the node it was created with: follow a re-enumeration
         self.held_by: str | None = None  # another program that has it open: left alone until probed
@@ -84,6 +89,20 @@ class Radio(Peripheral["Radio.Settings"]):
         if self.has_bluetooth:  # the multiprotocol container attaches it and tells its hciN
             endpoints.append(Endpoint("ble", "silabs-cpc-hci", self.node, params={"hci": None}))
         return endpoints
+
+    @property
+    def display_name(self) -> str:
+        """A short name for people, never kept or looked up by (that is its ``key``): its product name, with a piece of
+        its serial number while another stick of that name is plugged in."""
+        same = [r for r in self.scanner.radios if r is not self and r.product == self.product] if self.scanner else []
+        if not same or not self.serial_number:
+            return self.product
+        serials = [self.serial_number, *(r.serial_number for r in same if r.serial_number)]
+        # the last 4 characters first; sticks of one batch may share those (SkyConnects do)
+        for piece in (slice(-4, None), slice(4)):
+            if len({serial[piece] for serial in serials}) == len(serials):
+                return f"{self.product} ({self.serial_number[piece]})"
+        return f"{self.product} ({self.serial_number})"
 
     @property
     def is_busy(self) -> bool:
@@ -349,11 +368,33 @@ def _nodes(paths: Mapping[str, str]) -> dict[str, str]:
 
 def _usb_id(path: str) -> tuple[str, str] | None:
     """USB vendor and product id of the device behind a serial port; None for a UART."""
-    device = Path("/sys/class/tty", Path(os.path.realpath(path)).name, "device").resolve()
-    for parent in (device, *device.parents):
-        with contextlib.suppress(OSError):
-            return (parent / "idVendor").read_text().strip(), (parent / "idProduct").read_text().strip()
+    if (device := _usb_device(path)) is None:
+        return None
+    with contextlib.suppress(OSError):
+        return (device / "idVendor").read_text().strip(), (device / "idProduct").read_text().strip()
     return None
+
+
+def _usb_device(path: str) -> Path | None:
+    """The sysfs folder of the USB device behind a serial port; None for a UART."""
+    device = (TTYS / Path(os.path.realpath(path)).name / "device").resolve()
+    return next((parent for parent in (device, *device.parents) if (parent / "idVendor").exists()), None)
+
+
+def _usb_details(name: str, path: str) -> tuple[str, str | None, str | None]:
+    """Product, manufacturer and serial number of the stick at ``path``; one that tells no product goes by its by-id
+    ``name``, and hardware that isn't USB by its own."""
+    device = _usb_device(path)
+
+    def told(file: str) -> str | None:
+        with contextlib.suppress(OSError):
+            return (device / file).read_text(errors="replace").strip() or None if device else None
+        return None
+
+    product, manufacturer, serial = told("product"), told("manufacturer"), told("serial")
+    if product is None and (by_id := BY_ID.fullmatch(name)):
+        product, serial = by_id["product"].replace("_", " "), serial or by_id["serial"]
+    return product or name, manufacturer, serial
 
 
 def _holder(path: str, is_opening_allowed: bool = False) -> str | None:
