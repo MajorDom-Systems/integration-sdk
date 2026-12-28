@@ -64,7 +64,7 @@ class _RecordingController(AbstractController[Device, Parameter]):
     async def unpair(self, device: Device):
         pass
 
-    async def identify(self, device: Device):
+    async def identify(self, device: Device, seconds: int = 5):
         pass
 
     async def fetch(self, device: Device):
