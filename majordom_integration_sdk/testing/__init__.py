@@ -40,6 +40,7 @@ from majordom_integration_sdk.runtime.peripherals.hardware.catalog import Catalo
 from majordom_integration_sdk.runtime.peripherals.providers.ble.router import BLEService
 from majordom_integration_sdk.runtime.peripherals.providers.ssdp import SSDPDiscoveryService
 from majordom_integration_sdk.runtime.peripherals.services.compose import Compose
+from majordom_integration_sdk.schemas.command import Author
 from majordom_integration_sdk.schemas.credentials import WifiCredentials
 from majordom_integration_sdk.schemas.device import DeviceState, Discovery
 from majordom_integration_sdk.schemas.event import Event
@@ -50,16 +51,46 @@ if TYPE_CHECKING:
     from majordom_integration_sdk.runtime import PeripheralStatus
 
 
-class RecordingControllerOutput(ControllerOutput):
+class RecordingPeripheralOutput:
+    """Captures what peripherals report to whatever runs them: set it as a peripheral's ``output``."""
+
+    def __init__(self):
+        self.changed: list[Peripheral] = []
+        self.learned: list[tuple[Peripheral, Mapping[str, Any]]] = []
+        self.stopped: list[Peripheral] = []
+        self.failed: list[tuple[Peripheral, str]] = []
+        self.events: list[Event] = []
+        self.commands: list[tuple[Peripheral, BaseModel, Author]] = []
+
+    async def peripheral_did_change_provided(self, peripheral: Peripheral):
+        self.changed.append(peripheral)
+
+    async def peripheral_did_learn(self, peripheral: Peripheral, facts: Mapping[str, Any]):
+        self.learned.append((peripheral, facts))
+
+    async def peripheral_did_stop(self, peripheral: Peripheral):
+        self.stopped.append(peripheral)
+
+    async def peripheral_did_fail(self, peripheral: Peripheral, reason: str):
+        self.failed.append((peripheral, reason))
+
+    async def peripheral_did_receive_events(self, peripheral: Peripheral, events: Iterable[Event]):
+        self.events.extend(events)
+
+    async def peripheral_did_receive_command(self, peripheral: Peripheral, action: BaseModel, author: Author):
+        self.commands.append((peripheral, action, author))
+
+
+class RecordingControllerOutput(RecordingPeripheralOutput, ControllerOutput):
     """Captures every callback a controller makes, for assertions in tests."""
 
     def __init__(self):
+        super().__init__()
         self.received_discoveries: list[Discovery] = []
         self.updated_discoveries: list[Discovery] = []
         self.lost_discoveries: list[UUID] = []
         self.connected_devices: list[UUID] = []  # the ids passed, physical ones from integrations
         self.lost_devices: list[UUID] = []  # the ids passed, physical ones from integrations
-        self.events: list[Event] = []
         self.errors: dict[str, IntegrationError] = {}  # the active ones, by id
         self.error_log: list[IntegrationError | str] = []  # every report, and the id of every resolve
         self.notifications: list[Notification] = []
@@ -83,9 +114,6 @@ class RecordingControllerOutput(ControllerOutput):
         self, controller: _Controller, *, physical_id: UUID | None = None, device_id: UUID | None = None
     ):
         self.lost_devices.append(cast(UUID, physical_id or device_id))
-
-    async def controller_did_receive_events(self, controller: _Controller, events: Iterable[Event]):
-        self.events.extend(events)
 
     async def controller_did_encounter_error(self, controller: _Controller, error: IntegrationError):
         self.errors[error.id] = error
@@ -161,28 +189,6 @@ class FakePeripheral(Peripheral):
 
     def __repr__(self) -> str:
         return f"FakePeripheral({self.name!r})"
-
-
-class RecordingPeripheralOutput:
-    """Captures what peripherals report to whatever runs them: set it as a peripheral's ``output``."""
-
-    def __init__(self):
-        self.changed: list[Peripheral] = []
-        self.learned: list[tuple[Peripheral, Mapping[str, Any]]] = []
-        self.stopped: list[Peripheral] = []
-        self.failed: list[tuple[Peripheral, str]] = []
-
-    async def peripheral_did_change_provided(self, peripheral: Peripheral):
-        self.changed.append(peripheral)
-
-    async def peripheral_did_learn(self, peripheral: Peripheral, facts: Mapping[str, Any]):
-        self.learned.append((peripheral, facts))
-
-    async def peripheral_did_stop(self, peripheral: Peripheral):
-        self.stopped.append(peripheral)
-
-    async def peripheral_did_fail(self, peripheral: Peripheral, reason: str):
-        self.failed.append((peripheral, reason))
 
 
 class RecordingRuntimeOutput:

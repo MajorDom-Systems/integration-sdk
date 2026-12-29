@@ -6,8 +6,11 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from pydantic import BaseModel
+
 from majordom_integration_sdk.controller.output import ControllerOutput, IntegrationError
 from majordom_integration_sdk.peripherals import Peripheral
+from majordom_integration_sdk.schemas.command import Author
 from majordom_integration_sdk.schemas.device import Discovery
 from majordom_integration_sdk.schemas.event import Event
 from majordom_integration_sdk.schemas.notification import Notification
@@ -18,9 +21,10 @@ if TYPE_CHECKING:
 
 
 class HostOutput(ControllerOutput):
-    """What every peripheral of a runtime tells, as its ``output``: its lifecycle goes to the runtime, a controller's
-    reports to ``controller_output`` (the Hub). A controller that can't go on (an error not ``is_still_running``)
-    fails in the runtime too, and one that changed what it provides has the runtime read it again."""
+    """What every peripheral of a runtime tells, as its ``output``: its lifecycle goes to the runtime; events, commands
+    and a controller's reports to ``controller_output`` (the Hub). A controller that can't go on (an error not
+    ``is_still_running``) fails in the runtime too, and one that changed what it provides has the runtime read it
+    again."""
 
     def __init__(self, runtime: Runtime, controller_output: ControllerOutput):
         self.runtime, self.controller_output = runtime, controller_output
@@ -38,6 +42,14 @@ class HostOutput(ControllerOutput):
 
     async def peripheral_did_fail(self, peripheral: Peripheral, reason: str):
         await self.runtime.peripheral_did_fail(peripheral, reason)
+
+    # EventOutput
+
+    async def peripheral_did_receive_events(self, peripheral: Peripheral, events: Iterable[Event]):
+        await self.controller_output.peripheral_did_receive_events(peripheral, events)
+
+    async def peripheral_did_receive_command(self, peripheral: Peripheral, action: BaseModel, author: Author):
+        await self.controller_output.peripheral_did_receive_command(peripheral, action, author)
 
     # ControllerOutput
 

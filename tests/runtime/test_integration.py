@@ -1,13 +1,26 @@
 """An integration controller run by the runtime like any peripheral: its platform, settings and peripherals."""
 
 import json
+from collections.abc import Iterable
 from typing import cast
 from uuid import UUID, uuid4
 
+import pytest
 from pydantic import BaseModel
 from support import run, settle
 
-from majordom_integration_sdk import AbstractController, Endpoint, IntegrationError, Need, Peripheral, Platform, Service
+from majordom_integration_sdk import (
+    AbstractController,
+    Author,
+    ControllerOutput,
+    Endpoint,
+    Event,
+    IntegrationError,
+    Need,
+    Peripheral,
+    Platform,
+    Service,
+)
 from majordom_integration_sdk.runtime import HostNetwork, MemoryDisabledStore, PeripheralState, PeripheralStatus
 from majordom_integration_sdk.runtime import StatusKind as K
 from majordom_integration_sdk.schemas.device import Device, Discovery, Parameter
@@ -206,3 +219,44 @@ async def test_without_a_runtime_a_controller_logs_what_it_tells_or_reports_to_t
     echo.output = hub = RecordingControllerOutput()
     await echo.output.controller_did_change_provided(echo)
     assert hub.provided_changes == [echo]
+
+
+class Weather(Event):
+    outside: float
+
+
+class Say(BaseModel):
+    text: str
+
+
+async def test_every_peripheral_brings_in_events_and_commands(tmp_path):
+    hub, station = RecordingControllerOutput(), FakePeripheral("station")
+    controller = EchoController(build_test_platform())
+    await run(tmp_path, station, controller, controller_output=hub)
+    author = Author(user_id=uuid4(), sender_id="7", sender_name="Ann")
+
+    await station.output.peripheral_did_receive_events(station, [Weather(outside=-5)])
+    await controller.output.peripheral_did_receive_events(controller, [Weather(outside=1)])
+    await controller.output.controller_did_receive_events(controller, [Weather(outside=2)])  # the older name
+    await station.output.peripheral_did_receive_command(station, Say(text="Hi"), author)
+    await controller.output.peripheral_did_receive_command(controller, Say(text="Ho"), Author())
+
+    assert hub.events == [Weather(outside=-5), Weather(outside=1), Weather(outside=2)]
+    assert hub.commands == [(station, Say(text="Hi"), author), (controller, Say(text="Ho"), Author())]
+
+
+async def test_a_command_never_looks_done_where_nothing_runs_it(tmp_path):
+    class OlderHub(ControllerOutput):
+        def __init__(self):
+            self.events: list[Event] = []
+
+        async def controller_did_receive_events(self, controller, events: Iterable[Event]):
+            self.events.extend(events)
+
+    hub, controller = OlderHub(), EchoController(build_test_platform())  # type: ignore[abstract]
+    await run(tmp_path, controller, controller_output=hub)
+
+    await controller.output.controller_did_receive_events(controller, [Weather(outside=2)])
+    assert hub.events == [Weather(outside=2)]
+    with pytest.raises(NotImplementedError):
+        await controller.output.peripheral_did_receive_command(controller, Say(text="Hi"), Author())
