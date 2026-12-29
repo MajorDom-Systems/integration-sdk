@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, overload
 from uuid import UUID
 
+from majordom_integration_sdk.peripherals.peripheral import EventOutput, LoggingPeripheralOutput
 from majordom_integration_sdk.schemas.device import Discovery
 from majordom_integration_sdk.schemas.event import Event
 from majordom_integration_sdk.schemas.notification import Notification
@@ -36,7 +37,7 @@ class IntegrationError:
     actions: tuple[ErrorAction, ...] = ()  # the ways to resolve it the user can pick; none: the message tells
 
 
-class ControllerOutput(Protocol):
+class ControllerOutput(EventOutput, Protocol):
     """
     Defines the callback interface for passing data from an integration back to the Hub: a controller's
     ``self.output``, which the runtime sets (it relays to the Hub). Without one, in library mode, it logs
@@ -70,9 +71,8 @@ class ControllerOutput(Protocol):
         ...
 
     async def controller_did_receive_events(self, controller: AnyController, events: Iterable[Event]):
-        """Report device-domain events (e.g. DeviceParameterChange) observed by the controller. The Hub saves their
-        values."""
-        ...
+        """The same as ``peripheral_did_receive_events``, by its older name."""
+        await self.peripheral_did_receive_events(controller, events)
 
     async def controller_did_encounter_error(self, controller: AnyController, error: IntegrationError):
         """A user-facing problem the integration hit — surfaced to the user, not the developer.
@@ -113,7 +113,7 @@ class ControllerOutput(Protocol):
         return
 
 
-class LoggingControllerOutput(ControllerOutput):
+class LoggingControllerOutput(LoggingPeripheralOutput, ControllerOutput):
     """A ``ControllerOutput`` that logs every callback: the Hub's stand-in for dev runs and library mode."""
 
     async def controller_did_receive_discovery(self, controller: AnyController, discovery: Discovery):
@@ -134,10 +134,6 @@ class LoggingControllerOutput(ControllerOutput):
         self, controller: AnyController, *, physical_id: UUID | None = None, device_id: UUID | None = None
     ):
         logger.info(f"lost device {physical_id or device_id}")
-
-    async def controller_did_receive_events(self, controller: AnyController, events: Iterable[Event]):
-        for event in events:
-            logger.info(f"event {type(event).__name__}: {event!r}")
 
     async def controller_did_encounter_error(self, controller: AnyController, error: IntegrationError):
         stopped = "" if error.is_still_running else ", it can't go on"

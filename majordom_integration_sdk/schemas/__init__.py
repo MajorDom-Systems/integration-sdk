@@ -7,7 +7,7 @@ protocol) and the automation event bus live in the Hub, not here.
 """
 
 from .base import Base, NonEmptyStr, StrEnum, StrIdentifiable, UUIdentifable
-from .command import DeviceCommand
+from .command import Author, DeviceCommand
 from .credentials import CredentialsOption, CredentialsType, CredentialsValue, ProvidedCredentials, WifiCredentials
 from .device import (
     Device,
@@ -41,6 +41,7 @@ __all__ = [
     "StrIdentifiable",
     "UUIdentifable",
     # command / events
+    "Author",
     "DeviceCommand",
     "Event",
     "DeviceParameterChange",

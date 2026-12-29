@@ -4,7 +4,9 @@ from uuid import uuid4
 
 import pytest
 from factories import make_device_state
+from pydantic import BaseModel
 
+from majordom_integration_sdk import DeviceUUID, RoomUUID, UserUUID
 from majordom_integration_sdk.schemas import DeviceCategory
 from majordom_integration_sdk.schemas.device import DevicePatch, DeviceState, Discovery
 from majordom_integration_sdk.schemas.parameter import (
@@ -142,3 +144,20 @@ def test_a_discovery_of_an_older_integration_has_no_category(sent: str | int):
 )
 def test_the_main_category_of_a_device_that_fits_several(found: list[str], main: str | None):
     assert DeviceCategory.main_of(DeviceCategory(category) for category in found) == main
+
+
+def test_the_types_of_the_homes_things_tell_the_form_what_to_pick():
+    class Entry(BaseModel):
+        user: UserUUID | None = None
+
+    class Settings(BaseModel):
+        device: DeviceUUID
+        rooms: list[RoomUUID] = []
+        entries: list[Entry] = []
+
+    schema = Settings.model_json_schema()
+    assert schema["properties"]["device"]["picker"] == "device"
+    assert schema["properties"]["rooms"]["items"]["picker"] == "room"
+    assert schema["$defs"]["Entry"]["properties"]["user"]["anyOf"][0]["picker"] == "person"
+    device = uuid4()
+    assert Settings.model_validate({"device": str(device)}).device == device

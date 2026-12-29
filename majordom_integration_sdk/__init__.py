@@ -35,16 +35,20 @@ from majordom_integration_sdk.imports import ImportMode, ImportOffer, ImportPart
 from majordom_integration_sdk.peripherals import (
     STABLE_RUN,
     ComposeService,
+    DeviceUUID,
     Endpoint,
+    EventOutput,
     Need,
     NoSettings,
     Peripheral,
     PeripheralChange,
     PeripheralOutput,
     Peripherals,
+    RoomUUID,
     Service,
     SettingsExtraField,
     UsbDriver,
+    UserUUID,
 )
 from majordom_integration_sdk.platform import Platform
 from majordom_integration_sdk.repository import (
@@ -52,7 +56,7 @@ from majordom_integration_sdk.repository import (
     DeviceRepositoryProtocol,
     SqliteDeviceRepository,
 )
-from majordom_integration_sdk.schemas.command import DeviceCommand
+from majordom_integration_sdk.schemas.command import Author, DeviceCommand
 from majordom_integration_sdk.schemas.credentials import ProvidedCredentials, WifiCredentials
 from majordom_integration_sdk.schemas.device import Device, Discovery, Parameter, ProductIdentity
 from majordom_integration_sdk.schemas.event import DeviceParameterChange, Event
@@ -73,6 +77,7 @@ __all__ = [
     "DeviceRepositoryProtocol",
     "DeviceRepositoryMemory",
     "SqliteDeviceRepository",
+    "Author",
     "DeviceCommand",
     "Device",
     "Discovery",
@@ -93,6 +98,7 @@ __all__ = [
     "Endpoint",
     "Peripheral",
     "NoSettings",
+    "EventOutput",
     "PeripheralOutput",
     "Peripherals",
     "Service",
@@ -102,4 +108,7 @@ __all__ = [
     "WifiCredentials",
     "STABLE_RUN",
     "SettingsExtraField",
+    "DeviceUUID",
+    "RoomUUID",
+    "UserUUID",
 ]

@@ -5,12 +5,9 @@ from .base import Base
 
 
 class Event(Base):
-    """Base class for device-domain events a controller reports to the Hub.
+    """Something that happened, of a device or anything else: weather, a word heard. Subclass it for a kind of your own.
 
-    Delivered through :meth:`ControllerOutput.controller_did_receive_events`. A parameter
-    change is the first concrete kind; more (button presses, device online/offline, …) can
-    extend this without changing the callback. Kept device-domain and distinct from the
-    Hub's automation event bus, which wraps these on its side.
+    Delivered through :meth:`EventOutput.peripheral_did_receive_events`; automations can start from it.
     """
 
 

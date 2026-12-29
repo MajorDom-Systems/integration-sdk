@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict
 
 from majordom_integration_sdk.peripherals.endpoint import Bound, Endpoint, PeripheralChange
 from majordom_integration_sdk.peripherals.need import Need
+from majordom_integration_sdk.schemas.command import Author
+from majordom_integration_sdk.schemas.event import Event
 
 if TYPE_CHECKING:
     from majordom_integration_sdk.platform import Platform
@@ -29,7 +31,20 @@ class NoSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class PeripheralOutput(Protocol):
+class EventOutput(Protocol):
+    """What any peripheral, an integration too, brings into the home from outside."""
+
+    async def peripheral_did_receive_events(self, peripheral: Peripheral, events: Iterable[Event]):
+        """Something happened: a passive report, whatever follows from it. The Hub saves a device's new values."""
+        ...
+
+    async def peripheral_did_receive_command(self, peripheral: Peripheral, action: BaseModel, author: Author):
+        """``author`` wants ``action`` done: anything an automation can run. Returns once it is done; raises the reason
+        when it failed."""
+        raise NotImplementedError("Nothing here runs actions")  # returning would say it is done
+
+
+class PeripheralOutput(EventOutput, Protocol):
     """What a peripheral tells whatever runs it, through its ``output``, delegate style like `ControllerOutput`: what
     changed on its own (a stick plugged in, a node connected), what it learned, and that it stopped or failed. The
     runtime gives every peripheral it runs the same output; a controller reports through `ControllerOutput` instead.
@@ -76,6 +91,13 @@ class LoggingPeripheralOutput:
 
     async def peripheral_did_fail(self, peripheral: Peripheral, reason: str):
         log.error(f"{peripheral.key} failed: {reason}")
+
+    async def peripheral_did_receive_events(self, peripheral: Peripheral, events: Iterable[Event]):
+        for event in events:
+            log.info(f"event {type(event).__name__}: {event!r}")
+
+    async def peripheral_did_receive_command(self, peripheral: Peripheral, action: BaseModel, author: Author):
+        log.info(f"command {type(action).__name__} by {author!r}: {action!r}")
 
 
 class Peripherals:

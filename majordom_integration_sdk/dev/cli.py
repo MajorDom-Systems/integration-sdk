@@ -288,9 +288,12 @@ class _CliControllerOutput(ControllerOutput):
                 device.last_error = f"Device is no longer connected to the {controller.name} network"
                 await repo.save(device)
 
-    async def controller_did_receive_events(self, controller, events):
+    async def peripheral_did_receive_command(self, peripheral, action, author):
+        _print(f"[command] {type(action).__name__} by {author!r}: {action!r}")
+
+    async def peripheral_did_receive_events(self, peripheral, events):
         events = list(events)
-        async with controller.platform.device_repository(controller) as repo:
+        async with peripheral.platform.device_repository(peripheral) as repo:
             for event in events:
                 if not isinstance(event, DeviceParameterChange):
                     continue

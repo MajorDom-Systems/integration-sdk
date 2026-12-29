@@ -12,6 +12,7 @@ from majordom_integration_sdk.peripherals.endpoint import Bound, Endpoint, Perip
 from majordom_integration_sdk.peripherals.need import Need
 from majordom_integration_sdk.peripherals.peripheral import (
     STABLE_RUN,
+    EventOutput,
     NoSettings,
     Peripheral,
     PeripheralOutput,
@@ -19,7 +20,7 @@ from majordom_integration_sdk.peripherals.peripheral import (
 )
 from majordom_integration_sdk.peripherals.service import ComposeService, Healthcheck, Service, ServiceHost
 from majordom_integration_sdk.peripherals.usb import USB_DRIVER, UsbDriver
-from majordom_integration_sdk.schemas.settings import SettingsExtraField
+from majordom_integration_sdk.schemas.settings import DeviceUUID, RoomUUID, SettingsExtraField, UserUUID
 
 __all__ = [
     "Need",
@@ -27,6 +28,7 @@ __all__ = [
     "Bound",
     "Peripheral",
     "NoSettings",
+    "EventOutput",
     "PeripheralOutput",
     "Peripherals",
     "PeripheralChange",
@@ -39,4 +41,7 @@ __all__ = [
     "BLEProxy",
     "STABLE_RUN",
     "SettingsExtraField",
+    "DeviceUUID",
+    "RoomUUID",
+    "UserUUID",
 ]
